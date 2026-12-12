@@ -39,59 +39,79 @@ public static class TriangleCollision
         return true;  // All axes overlap - collision
     }
 
-    /// <summary>Test triangle-triangle overlap using full SAT.</summary>
+    /// <summary>Test triangle-triangle overlap using the triangle SAT axes.</summary>
     public static bool TriangleTriangleOverlap(
         Frame a0, Frame a1, Frame a2, Frame frameA,
         Frame b0, Frame b1, Frame b2, Frame frameB)
     {
-        // PONYTAIL: Transform both triangles to world space for simplicity
-        var worldA0 = TransformToWorld(a0, frameA);
-        var worldA1 = TransformToWorld(a1, frameA);
-        var worldA2 = TransformToWorld(a2, frameA);
+        // Vertices contribute only position. Compose their translation column in the same
+        // order as the general 4x4 product, using one frame matrix per triangle.
+        Span<double> matrix = stackalloc double[16];
+        Transforms.FromFrameInto(matrix, frameA);
+        var a = new Triangle(WorldPosition(a0, matrix), WorldPosition(a1, matrix), WorldPosition(a2, matrix));
+        Transforms.FromFrameInto(matrix, frameB);
+        var b = new Triangle(WorldPosition(b0, matrix), WorldPosition(b1, matrix), WorldPosition(b2, matrix));
 
-        var worldB0 = TransformToWorld(b0, frameB);
-        var worldB1 = TransformToWorld(b1, frameB);
-        var worldB2 = TransformToWorld(b2, frameB);
+        // Keep the existing six face axes, edge order, normalisation and inclusive contact
+        // semantics. Testing each axis as it is generated lets separated pairs exit early.
+        if (!FaceAxesOverlap(a, a, b) || !FaceAxesOverlap(b, a, b))
+            return false;
 
-        // PONYTAIL: Test 11 axes: 3 normals (A) + 3 normals (B) + 9 edge-edge cross products
-        var axes = new List<double[]>();
-
-        // PONYTAIL: Axes from triangle A
-        var an0 = Cross(worldA1, worldA0, worldA2); Normalize(an0); axes.Add(an0);
-        var an1 = Cross(worldA2, worldA1, worldA0); Normalize(an1); axes.Add(an1);
-        var an2 = Cross(worldA0, worldA2, worldA1); Normalize(an2); axes.Add(an2);
-
-        // PONYTAIL: Axes from triangle B
-        var bn0 = Cross(worldB1, worldB0, worldB2); Normalize(bn0); axes.Add(bn0);
-        var bn1 = Cross(worldB2, worldB1, worldB0); Normalize(bn1); axes.Add(bn1);
-        var bn2 = Cross(worldB0, worldB2, worldB1); Normalize(bn2); axes.Add(bn2);
-
-        // PONYTAIL: Edge-edge axes (9 cross products)
-        var edgesA = new[] { Sub(worldA1, worldA0), Sub(worldA2, worldA1), Sub(worldA0, worldA2) };
-        var edgesB = new[] { Sub(worldB1, worldB0), Sub(worldB2, worldB1), Sub(worldB0, worldB2) };
-
+        Span<Vec3> edgesA = stackalloc Vec3[3] { Sub(a.V1, a.V0), Sub(a.V2, a.V1), Sub(a.V0, a.V2) };
+        Span<Vec3> edgesB = stackalloc Vec3[3] { Sub(b.V1, b.V0), Sub(b.V2, b.V1), Sub(b.V0, b.V2) };
         foreach (var ea in edgesA)
         {
             foreach (var eb in edgesB)
             {
                 var axis = Cross(ea, eb);
-                var len = Math.Sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
-                if (len > 1e-10)
-                {
-                    Normalize(axis);
-                    axes.Add(axis);
-                }
+                var length = axis.Length;
+                if (length > AxisTolerance && !AxisOverlaps(ScaleDown(axis, length), a, b))
+                    return false;
             }
         }
+        return true;
+    }
 
-        // PONYTAIL: Test all axes - if any separates, no collision
-        foreach (var axis in axes)
-        {
-            if (!ProjectAndTestTriangleTriangleOverlap(axis, worldA0, worldA1, worldA2, worldB0, worldB1, worldB2))
-                return false;
-        }
+    private const double AxisTolerance = 1e-10;
+    private readonly record struct Triangle(Vec3 V0, Vec3 V1, Vec3 V2);
 
-        return true;  // All axes overlap - collision
+    private static bool FaceAxesOverlap(in Triangle face, in Triangle a, in Triangle b) =>
+        AxisOverlaps(Normalized(Cross(Sub(face.V0, face.V1), Sub(face.V2, face.V1))), a, b) &&
+        AxisOverlaps(Normalized(Cross(Sub(face.V1, face.V2), Sub(face.V0, face.V2))), a, b) &&
+        AxisOverlaps(Normalized(Cross(Sub(face.V2, face.V0), Sub(face.V1, face.V0))), a, b);
+
+    private static bool AxisOverlaps(Vec3 axis, in Triangle a, in Triangle b)
+    {
+        var a0 = Dot(a.V0, axis); var a1 = Dot(a.V1, axis); var a2 = Dot(a.V2, axis);
+        var aMin = Math.Min(a0, Math.Min(a1, a2));
+        var aMax = Math.Max(a0, Math.Max(a1, a2));
+        var b0 = Dot(b.V0, axis); var b1 = Dot(b.V1, axis); var b2 = Dot(b.V2, axis);
+        var bMin = Math.Min(b0, Math.Min(b1, b2));
+        var bMax = Math.Max(b0, Math.Max(b1, b2));
+        return !(aMax < bMin || bMax < aMin);
+    }
+
+    private static Vec3 WorldPosition(Frame p, ReadOnlySpan<double> m) => new(
+        TranslationColumn(m, 0, p), TranslationColumn(m, 4, p), TranslationColumn(m, 8, p));
+
+    private static double TranslationColumn(ReadOnlySpan<double> m, int offset, Frame p)
+    {
+        var sum = 0.0;
+        sum += m[offset] * p.X;
+        sum += m[offset + 1] * p.Y;
+        sum += m[offset + 2] * p.Z;
+        sum += m[offset + 3];
+        return sum;
+    }
+
+    private static Vec3 Sub(Vec3 a, Vec3 b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
+    private static double Dot(Vec3 a, Vec3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+    private static Vec3 Cross(Vec3 a, Vec3 b) => new(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
+    private static Vec3 ScaleDown(Vec3 axis, double length) => new(axis.X / length, axis.Y / length, axis.Z / length);
+    private static Vec3 Normalized(Vec3 axis)
+    {
+        var length = axis.Length;
+        return length > AxisTolerance ? ScaleDown(axis, length) : axis;
     }
 
     private static bool ProjectAndTestOverlap(
@@ -116,38 +136,11 @@ public static class TriangleCollision
         return !(sphereMax < triMin || triMax < sphereMin);
     }
 
-    private static bool ProjectAndTestTriangleTriangleOverlap(
-        double[] axis, Frame a0, Frame a1, Frame a2, Frame b0, Frame b1, Frame b2)
-    {
-        // PONYTAIL: Project triangle A
-        var projA0 = Dot(a0, axis);
-        var projA1 = Dot(a1, axis);
-        var projA2 = Dot(a2, axis);
-        var aMin = Math.Min(projA0, Math.Min(projA1, projA2));
-        var aMax = Math.Max(projA0, Math.Max(projA1, projA2));
-
-        // PONYTAIL: Project triangle B
-        var projB0 = Dot(b0, axis);
-        var projB1 = Dot(b1, axis);
-        var projB2 = Dot(b2, axis);
-        var bMin = Math.Min(projB0, Math.Min(projB1, projB2));
-        var bMax = Math.Max(projB0, Math.Max(projB1, projB2));
-
-        // PONYTAIL: Check for interval overlap
-        return !(aMax < bMin || bMax < aMin);
-    }
-
     private static double[] ComputeTriangleNormal(Frame triFrame)
     {
         // PONYTAIL: Normal from frame Z axis (simplified - assumes pose Z is normal)
         var m = Transforms.FromFrame(triFrame);
         return new[] { m[2], m[6], m[10] };  // Z column
-    }
-
-    private static Frame TransformToWorld(Frame local, Frame frame)
-    {
-        var worldM = Transforms.Multiply(Transforms.FromFrame(frame), Transforms.FromFrame(local));
-        return Transforms.ToFrame(worldM);
     }
 
     private static double Dot(Frame f, double[] axis)
@@ -164,23 +157,5 @@ public static class TriangleCollision
             v[1] /= len;
             v[2] /= len;
         }
-    }
-
-    private static double[] Cross(Frame a, Frame b, Frame c)
-    {
-        // PONYTAIL: Vector AB × AC = triangle normal
-        var ab = Sub(b, a);
-        var ac = Sub(c, a);
-        return new[] { ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0] };
-    }
-
-    private static double[] Cross(double[] a, double[] b)
-    {
-        return new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
-    }
-
-    private static double[] Sub(Frame a, Frame b)
-    {
-        return new[] { a.X - b.X, a.Y - b.Y, a.Z - b.Z };
     }
 }

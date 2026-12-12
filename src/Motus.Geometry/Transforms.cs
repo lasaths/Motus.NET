@@ -87,7 +87,9 @@ public static class Transforms
         return m;
     }
 
-    public static void FromFrameInto(double[] m, Frame frame)
+    public static void FromFrameInto(double[] m, Frame frame) => FromFrameInto(m.AsSpan(), frame);
+
+    internal static void FromFrameInto(Span<double> m, Frame frame)
     {
         var q = NormalizeQuat(frame.Qw, frame.Qx, frame.Qy, frame.Qz);
         var (w, x, y, z) = (q.w, q.x, q.y, q.z);
