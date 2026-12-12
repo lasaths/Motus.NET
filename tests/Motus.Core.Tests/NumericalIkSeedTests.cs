@@ -14,7 +14,11 @@ public class NumericalIkSeedTests
 
     public static TheoryData<string> Robots => new()
     {
-        "ur10e", "rail_ur10e", "panda", "kr210", "KUKA/KR_10_R1100", "KUKA/LBR_iiwa_7_R800"
+        // Imported fixtures (kept separate from the DH preset models).
+        "ur10e", "rail_ur10e", "panda", "kr210",
+        "UR/UR3e", "UR/UR5e", "UR/UR10e", "UR/UR16e", "UR/UR20", "UR/UR30",
+        "KUKA/KR_6_R900", "KUKA/KR_10_R1100", "KUKA/KR_16_R2010", "KUKA/KR_22_R1610",
+        "KUKA/KR_60_R2100", "KUKA/KR_120_R2700", "KUKA/LBR_iiwa_7_R800", "KUKA/LBR_iiwa_14_R820"
     };
 
     private static (RobotPreset Preset, SerialJointChain? Chain) Load(string id) => id switch
