@@ -604,8 +604,7 @@ public static class CollisionGeometry
         if (!TryGetMeshBvh(bvhCache, mesh, out var bvh))
             return SphereAabbOverlap(linkCenter, linkRadius, mesh);
 
-        var localSphere = Transforms.ToFrame(
-            Transforms.Multiply(Transforms.Inverse(Transforms.FromFrame(mesh.Pose)), Transforms.FromFrame(linkCenter)));
+        var localSphere = TriangleCollision.SphereInTriangleFrame(linkCenter, mesh.Pose, out var normal);
         if (!bvh.OverlapsSphere(localSphere, linkRadius)) return false;
 
         if (mesh.MeshIndices is null || mesh.MeshVertices is null) return false;
@@ -618,7 +617,7 @@ public static class CollisionGeometry
             var v0 = Vertex(mesh.MeshVertices, mesh.MeshIndices[baseIdx]);
             var v1 = Vertex(mesh.MeshVertices, mesh.MeshIndices[baseIdx + 1]);
             var v2 = Vertex(mesh.MeshVertices, mesh.MeshIndices[baseIdx + 2]);
-            if (TriangleCollision.SphereTriangleOverlap(linkCenter, linkRadius, v0, v1, v2, mesh.Pose))
+            if (TriangleCollision.SphereTriangleOverlapLocal(localSphere, linkRadius, v0, v1, v2, normal))
                 return true;
         }
         return false;
