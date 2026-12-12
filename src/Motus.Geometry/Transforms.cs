@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using Motus.Core;
 
 namespace Motus.Geometry;
@@ -39,6 +41,29 @@ public static class Transforms
 
     public static void MultiplyInto(double[] dest, double[] a, double[] b)
     {
+        if (Vector256.IsHardwareAccelerated && dest.Length >= 16 && a.Length >= 16 && b.Length >= 16 &&
+            !ReferenceEquals(dest, a) && !ReferenceEquals(dest, b))
+        {
+            // Four output columns per vector. Keep separate multiply/add instructions and
+            // exactly the scalar accumulation order, including the first addition to zero.
+            ref var right = ref MemoryMarshal.GetArrayDataReference(b);
+            ref var output = ref MemoryMarshal.GetArrayDataReference(dest);
+            var b0 = Vector256.LoadUnsafe(ref right);
+            var b1 = Vector256.LoadUnsafe(ref right, 4);
+            var b2 = Vector256.LoadUnsafe(ref right, 8);
+            var b3 = Vector256.LoadUnsafe(ref right, 12);
+            for (var row = 0; row < 16; row += 4)
+            {
+                var sum = Vector256<double>.Zero;
+                sum += Vector256.Create(a[row]) * b0;
+                sum += Vector256.Create(a[row + 1]) * b1;
+                sum += Vector256.Create(a[row + 2]) * b2;
+                sum += Vector256.Create(a[row + 3]) * b3;
+                sum.StoreUnsafe(ref output, (nuint)row);
+            }
+            return;
+        }
+
         for (var row = 0; row < 4; row++)
         {
             for (var col = 0; col < 4; col++)
@@ -54,16 +79,7 @@ public static class Transforms
     public static double[] Multiply(double[] a, double[] b)
     {
         var r = new double[16];
-        for (var row = 0; row < 4; row++)
-        {
-            for (var col = 0; col < 4; col++)
-            {
-                var sum = 0.0;
-                for (var k = 0; k < 4; k++)
-                    sum += a[row * 4 + k] * b[k * 4 + col];
-                r[row * 4 + col] = sum;
-            }
-        }
+        MultiplyInto(r, a, b);
         return r;
     }
 
@@ -151,16 +167,13 @@ public static class Transforms
 
     public static double[] Inverse(double[] m)
     {
-        var r = new double[9];
-        r[0] = m[0]; r[1] = m[4]; r[2] = m[8];
-        r[3] = m[1]; r[4] = m[5]; r[5] = m[9];
-        r[6] = m[2]; r[7] = m[6]; r[8] = m[10];
+        // Read the transpose directly instead of materializing a second array.
         var tx = m[3]; var ty = m[7]; var tz = m[11];
         return
         [
-            r[0], r[1], r[2], -(r[0] * tx + r[1] * ty + r[2] * tz),
-            r[3], r[4], r[5], -(r[3] * tx + r[4] * ty + r[5] * tz),
-            r[6], r[7], r[8], -(r[6] * tx + r[7] * ty + r[8] * tz),
+            m[0], m[4], m[8], -(m[0] * tx + m[4] * ty + m[8] * tz),
+            m[1], m[5], m[9], -(m[1] * tx + m[5] * ty + m[9] * tz),
+            m[2], m[6], m[10], -(m[2] * tx + m[6] * ty + m[10] * tz),
             0, 0, 0, 1
         ];
     }
