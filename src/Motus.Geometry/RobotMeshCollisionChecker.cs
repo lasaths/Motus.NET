@@ -19,6 +19,7 @@ public sealed class RobotMeshCollisionChecker : ICollisionChecker, ICollisionCon
     private double[]? _segmentQ;
     private JointState? _segmentState;
     private double[][]? _linkMats;
+    private SerialForwardKinematics.LinkTransformScratch? _serialLinkScratch;
     private readonly double[] _baseM;
 
     /// <summary>Move the robot base (exact pose for every later query; nothing cached depends on it).</summary>
@@ -157,7 +158,11 @@ public sealed class RobotMeshCollisionChecker : ICollisionChecker, ICollisionCon
 
         EnsureBvhCache(scene);
         var linkMats = EnsureLinkMats(state.Positions.Length);
-        _fk.ComputeLinkTransformsInto(state.Positions, linkMats);
+        if (_fk is SerialForwardKinematics serial)
+            serial.ComputeLinkTransformsInto(state.Positions, linkMats,
+                _serialLinkScratch ??= new SerialForwardKinematics.LinkTransformScratch());
+        else
+            _fk.ComputeLinkTransformsInto(state.Positions, linkMats);
 
         var clear = true;
         if (!SelfCollisionFree(state, scene, linkMats, sink, max)) { clear = false; if (Full(sink, max)) return false; }
