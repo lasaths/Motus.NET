@@ -28,8 +28,14 @@ internal static class NativeOmplPlanner
         var space = PlanningPipeline.BuildPlanSpace(request);
         var checkerAvailabilityFail = PlanningPipeline.ValidateCollisionCheckerAvailability(request.Options, scene, checker);
         if (checkerAvailabilityFail is not null) return checkerAvailabilityFail;
+        var hasGroupMap = request.Options.GroupMap is not null;
+        var fullStart = space.ToFull(space.Start);
+        // Group embedding returns the same scratch state each time. Snapshot before
+        // evaluating the goal, so preflight sees two distinct endpoint configurations.
+        if (hasGroupMap)
+            fullStart = new JointState(fullStart.Positions);
         var endpointFail = PlanningCollision.ValidateEndpoints(
-            space.ToFull(space.Start), space.ToFull(space.Goal), scene, checker,
+            fullStart, space.ToFull(space.Goal), scene, checker,
             request.Options.AttachedBodies is { Count: > 0 });
         if (endpointFail is not null)
             return endpointFail;
@@ -66,7 +72,9 @@ internal static class NativeOmplPlanner
                 {
                     var q = new double[n];
                     Array.Copy(buffer, i * n, q, 0, n);
-                    waypoints.Add(space.ToFull(q));
+                    var full = space.ToFull(q);
+                    // The route outlives each use of the mapping scratch, including across requests.
+                    waypoints.Add(hasGroupMap ? new JointState(full.Positions) : full);
                 }
 
                 var simplified = PathSimplifier.Simplify(
