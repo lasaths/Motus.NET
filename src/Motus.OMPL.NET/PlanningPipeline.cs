@@ -13,7 +13,8 @@ internal static class PlanningPipeline
         IReadOnlyList<JointLimit> Limits,
         Func<double[], JointState> ToFull,
         Func<double[], BaseFrame?> ToBaseFrame,
-        bool HasMobility)
+        bool HasMobility,
+        bool UsesFullJointOrder = false)
     {
         public int Dims => Limits.Count;
     }
@@ -195,10 +196,14 @@ internal static class PlanningPipeline
                 limits,
                 q => new JointState(q),
                 _ => null,
-                HasMobility: false);
+                HasMobility: false,
+                UsesFullJointOrder: true);
         }
 
         var groupLimits = map.GroupToFull.Select(i => limits[i]).ToList();
+        var usesFullJointOrder = map.GroupToFull.Count == limits.Count;
+        for (var i = 0; usesFullJointOrder && i < limits.Count; i++)
+            usesFullJointOrder = map.GroupToFull[i] == i;
         return new PlanSpace(
             request.Start,
             map.ExtractGroupPositions(request.Start),
@@ -206,7 +211,8 @@ internal static class PlanningPipeline
             groupLimits,
             q => map.EmbedGroupState(request.Start, q),
             _ => null,
-            HasMobility: false);
+            HasMobility: false,
+            UsesFullJointOrder: usesFullJointOrder);
     }
 
     private static MobilityModel.HolonomicSE2 ToHolonomicSE2(Frame frame)

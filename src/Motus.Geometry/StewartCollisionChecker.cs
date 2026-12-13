@@ -57,11 +57,9 @@ public sealed class StewartCollisionChecker : ICollisionChecker
 
     public bool SegmentCollisionFree(JointState from, JointState to, CollisionScene scene, double configurationStep)
     {
-        if (configurationStep <= 0) configurationStep = 1e-3;
-        var maxDelta = 0.0;
-        for (var i = 0; i < StewartPlatform.LegCount; i++)
-            maxDelta = Math.Max(maxDelta, Math.Abs(to.Positions[i] - from.Positions[i]));
-        var steps = Math.Max(1, (int)Math.Ceiling(maxDelta / configurationStep));
+        if (!SegmentSampling.TryGetSubdivisionCount(
+            from.Positions, to.Positions, configurationStep, out var steps, StewartPlatform.LegCount))
+            return false;
         var q = new double[StewartPlatform.LegCount];
         for (var s = 0; s <= steps; s++)
         {

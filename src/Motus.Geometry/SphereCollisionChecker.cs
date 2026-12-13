@@ -15,6 +15,7 @@ public sealed class SphereCollisionChecker : IBaseFrameCollisionChecker
     private readonly double[]? _matC;
     private readonly double[]? _qBuffer;
     private readonly double[] _radii;
+    private readonly int? _jointCount;
 
     public SphereCollisionChecker(RobotPreset preset)
         : this(KinematicsResolver.CreateFkSolver(preset), preset.BaseFrame, preset) { }
@@ -30,6 +31,7 @@ public sealed class SphereCollisionChecker : IBaseFrameCollisionChecker
         _fk = fk;
         _base = baseFrame;
         _radii = _fk.LinkRadiiMeters;
+        _jointCount = KinematicsResolver.KnownJointCount(fk);
         if (preset is not null && KinematicsProfiles.TryGet(preset, out var chain))
         {
             _dhChain = chain;
@@ -39,6 +41,7 @@ public sealed class SphereCollisionChecker : IBaseFrameCollisionChecker
             _matB = new double[16];
             _matC = new double[16];
             _qBuffer = new double[_radii.Length];
+            _jointCount = chain.Links.Length;
         }
     }
 
@@ -68,12 +71,9 @@ public sealed class SphereCollisionChecker : IBaseFrameCollisionChecker
 
     public bool SegmentCollisionFree(IReadOnlyList<double> from, IReadOnlyList<double> to, CollisionScene scene, double stepRadians)
     {
-        if (stepRadians <= 0) stepRadians = 1e-3;
+        if (!SegmentSampling.TryGetSubdivisionCount(from, to, stepRadians, out var steps, _jointCount))
+            return false;
         var n = from.Count;
-        var maxDelta = 0.0;
-        for (var i = 0; i < n; i++)
-            maxDelta = Math.Max(maxDelta, Math.Abs(to[i] - from[i]));
-        var steps = Math.Max(1, (int)Math.Ceiling(maxDelta / stepRadians));
         if (_dhChain is not null)
         {
             var q = _qBuffer!;

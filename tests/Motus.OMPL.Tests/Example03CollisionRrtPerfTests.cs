@@ -230,8 +230,12 @@ public sealed class Example03CollisionRrtPerfTests
 
     private static RobotModel LoadUr10eRobotiq()
     {
+        var requireMesh = Environment.GetEnvironmentVariable("MOTUS_REQUIRE_ROBOTIQ_MESH") == "1";
         foreach (var path in CandidateUrdfPaths())
         {
+            // The local URDF and preset remain available for default smoke tests,
+            // but neither proves that the sibling Robotiq fixture was exercised.
+            if (requireMesh && Path.GetFileName(path) != "ur10e_robotiq.urdf") continue;
             if (!File.Exists(path)) continue;
             var urdf = UrdfRobotLoader.Load(path, new UrdfLoadOptions
             {
@@ -240,9 +244,13 @@ public sealed class Example03CollisionRrtPerfTests
                 ModelName = "UR10e"
             });
             var model = urdf.ToModel();
-            if (model.CollisionModel is { Links.Count: > 0 })
+            if (model.CollisionModel is { Links.Count: > 0 } collision &&
+                (!requireMesh || collision.Links.Any(link => link.LocalGeometry.Shape == CollisionShape.Mesh)))
                 return model;
         }
+
+        if (requireMesh)
+            throw new InvalidOperationException("Example 03 requires UR10e + Robotiq collision meshes. Place the Motus.Grasshopper checkout next to Motus.NET.");
 
         var resources = Path.GetFullPath(Path.Combine(
             AppContext.BaseDirectory, "..", "..", "..", "..", "..", "resources", "robots"));

@@ -34,6 +34,7 @@ public sealed class BaseFrameAttachCollisionChecker : IBaseFrameCollisionChecker
 
     public bool SegmentCollisionFree(JointState from, JointState to, CollisionScene scene, double configurationStep)
     {
+        if (!SegmentSampling.HasFiniteSegment(from.Positions, to.Positions, configurationStep)) return false;
         if (!_inner.SegmentCollisionFree(from, to, scene, configurationStep)) return false;
         if (_attached.Count == 0) return true;
         // Mobility sampling uses per-sample BaseFrameOverride via IsCollisionFree(..., base).

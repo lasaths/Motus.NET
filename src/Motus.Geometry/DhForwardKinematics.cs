@@ -5,6 +5,7 @@ namespace Motus.Geometry;
 public sealed class DhForwardKinematics : IFkSolver
 {
     private readonly KinematicsChain _chain;
+    internal int JointCount => _chain.Links.Length;
     private double[]? _local;
     private double[]? _accum;
     private double[]? _temp;
