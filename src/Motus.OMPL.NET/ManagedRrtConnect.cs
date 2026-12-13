@@ -191,6 +191,30 @@ internal static class ManagedRrtConnect
     {
         var best = 0;
         var bestDistSq = double.MaxValue;
+        if (target.Length == 6)
+        {
+            // Every node comes from this same planning space. Accumulate in
+            // exactly the generic order so the strict comparison keeps ties.
+            for (var i = 0; i < tree.Nodes.Count; i++)
+            {
+                var q = tree.Nodes[i].Q;
+                var d0 = q[0] - target[0];
+                var d1 = q[1] - target[1];
+                var d2 = q[2] - target[2];
+                var d3 = q[3] - target[3];
+                var d4 = q[4] - target[4];
+                var d5 = q[5] - target[5];
+                var d = 0.0 + d0 * d0;
+                d += d1 * d1;
+                d += d2 * d2;
+                d += d3 * d3;
+                d += d4 * d4;
+                d += d5 * d5;
+                if (d < bestDistSq) { bestDistSq = d; best = i; }
+            }
+            return best;
+        }
+
         for (var i = 0; i < tree.Nodes.Count; i++)
         {
             var d = ConfigurationDistanceSquared(tree.Nodes[i].Q, target);
