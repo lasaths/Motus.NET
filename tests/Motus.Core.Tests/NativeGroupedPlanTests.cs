@@ -1,6 +1,7 @@
 using Motus.Core;
 using Motus.Geometry;
 using Motus.OMPL.NET;
+using Motus.Presets;
 
 namespace Motus.Core.Tests;
 
@@ -68,6 +69,96 @@ public sealed class NativeGroupedPlanTests
         _ = group.EmbedGroupState(Start, [0.02]);
         Assert.Equal(Start.Positions[0], points[0].JointState.Positions[0], 12);
         Assert.Equal(MappedGoal.Positions[0], points[^1].JointState.Positions[0], 12);
+    }
+
+    [Fact]
+    public void NativeOnlyGroupedPlan_ValidatesSphereGeometryInFullJointOrder()
+    {
+        if (!RunNativePlanSmoke) return;
+        var descriptor = SamplingPlannerRegistry.Resolve(SamplingPlannerId.Lbkpiece);
+        Assert.NotNull(descriptor);
+        Assert.True(descriptor.NativeSupported);
+        Assert.False(descriptor.ManagedSupported);
+
+        var preset = PresetLoader.LoadByModelName("UR5e");
+        var robot = new RobotModel(preset);
+        var checker = new SphereCollisionChecker(preset);
+        var group = new JointIndexMap([0], [1, 2, 3, 4, 5]);
+        var start = new JointState([0, .1, 0, 0, 0, 0]);
+        var goal = new JointState([.5, .1, 0, 0, 0, 0]);
+        var scene = new CollisionScene();
+        Assert.True(checker.IsCollisionFree(start, scene));
+        Assert.True(checker.IsCollisionFree(goal, scene));
+        var planner = SamplingPlanner.Create(checker, new()
+        {
+            PlannerId = SamplingPlannerId.Lbkpiece,
+            StepRadians = .09,
+            MaxIterations = 3000
+        });
+        var result = planner.Plan(new PlanningRequest(robot, start, goal, new()
+        {
+            GroupMap = group,
+            CollisionScene = scene
+        }));
+
+        Assert.True(result.Success, string.Join("; ", result.Errors));
+        var points = result.Trajectory!.Points;
+        Assert.Equal(start.Positions, points[0].JointState.Positions);
+        Assert.Equal(goal.Positions, points[^1].JointState.Positions);
+        Assert.All(points, point =>
+        {
+            Assert.Equal(.1, point.JointState.Positions[1]);
+            Assert.True(checker.IsCollisionFree(point.JointState, scene));
+        });
+    }
+
+    [Fact]
+    public void NativeRrtStar_RejectsAPartialRouteWhenTheGoalCannotBeReached()
+    {
+        if (!RunNativePlanSmoke) return;
+        var descriptor = SamplingPlannerRegistry.Resolve(SamplingPlannerId.RrtStar);
+        Assert.NotNull(descriptor);
+        Assert.True(descriptor.NativeSupported);
+        Assert.False(descriptor.ManagedSupported);
+        var robot = new RobotModel(new RobotPreset
+        {
+            ModelName = "offline linear stage",
+            AxisCount = 1,
+            JointLimits = [JointLimit.Meters(-.5, .5)]
+        });
+        var start = new JointState([-.4]);
+        var goal = new JointState([.4]);
+        var checker = new RailBarrier();
+        var scene = new CollisionScene();
+        Assert.True(checker.IsCollisionFree(start, scene));
+        Assert.True(checker.IsCollisionFree(goal, scene));
+        var planner = SamplingPlanner.Create(checker, new()
+        {
+            PlannerId = SamplingPlannerId.RrtStar,
+            StepRadians = .06,
+            MaxIterations = 300,
+            MaxPathStates = 256
+        });
+        var result = planner.Plan(new PlanningRequest(robot, start, goal, new() { CollisionScene = scene }));
+
+        Assert.True(checker.Queries > 2); // The active native planner queried interior states.
+        Assert.False(result.Success);
+        Assert.Null(result.Trajectory);
+    }
+
+    private sealed class RailBarrier : ICollisionChecker
+    {
+        public int Queries { get; private set; }
+
+        public bool IsCollisionFree(JointState state, CollisionScene scene)
+        {
+            Queries++;
+            return Math.Abs(state.Positions[0]) > .12;
+        }
+
+        public bool SegmentCollisionFree(JointState from, JointState to, CollisionScene scene, double step) =>
+            IsCollisionFree(from, scene) && IsCollisionFree(to, scene) &&
+            Math.Sign(from.Positions[0]) == Math.Sign(to.Positions[0]);
     }
 
     private const double Locked = .22;

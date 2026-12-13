@@ -46,7 +46,9 @@ internal static class NativeOmplPlanner
         var maxStates = Math.Max(16, options.MaxPathStates);
         var buffer = new double[n * maxStates];
 
-        var ctx = new NativePlanContext(checker, scene, options.StepRadians, space.ToFull);
+        // Only identity spaces may pass the native buffer directly to the sphere checker.
+        var ctx = new NativePlanContext(checker, scene, options.StepRadians,
+            space.UsesFullJointOrder ? null : space.ToFull);
         var handle = GCHandle.Alloc(ctx);
         try
         {

@@ -39,7 +39,7 @@ internal sealed class NativePlanContext
         try
         {
             Marshal.Copy(statePtr, rented, 0, dims);
-            if (_collision is SphereCollisionChecker sphere)
+            if (_toFull is null && _collision is SphereCollisionChecker sphere)
                 return sphere.IsCollisionFree(new ArraySegment<double>(rented, 0, dims), _scene) ? 1 : 0;
 
             EnsureGroupBuffer(ref _validityQ, dims);
@@ -62,7 +62,7 @@ internal sealed class NativePlanContext
         {
             Marshal.Copy(fromPtr, fromRented, 0, dims);
             Marshal.Copy(toPtr, toRented, 0, dims);
-            if (_collision is SphereCollisionChecker sphere)
+            if (_toFull is null && _collision is SphereCollisionChecker sphere)
                 return sphere.SegmentCollisionFree(
                     new ArraySegment<double>(fromRented, 0, dims),
                     new ArraySegment<double>(toRented, 0, dims),

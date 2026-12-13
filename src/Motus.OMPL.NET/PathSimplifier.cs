@@ -26,7 +26,8 @@ public static class PathSimplifier
         CollisionScene scene,
         double stepRadians,
         out IReadOnlyList<JointState> simplified,
-        out int rejectedAnchor)
+        out int rejectedAnchor,
+        Func<JointState, JointState, bool>? constraintSegmentFree = null)
     {
         rejectedAnchor = -1;
         if (path.Count <= 2)
@@ -42,7 +43,8 @@ public static class PathSimplifier
             var farthest = -1;
             for (var i = path.Count - 1; i > anchor; i--)
             {
-                if (collision is null || collision.SegmentCollisionFree(path[anchor], path[i], scene, stepRadians))
+                if ((collision is null || collision.SegmentCollisionFree(path[anchor], path[i], scene, stepRadians)) &&
+                    (constraintSegmentFree is null || constraintSegmentFree(path[anchor], path[i])))
                 {
                     farthest = i;
                     break;
