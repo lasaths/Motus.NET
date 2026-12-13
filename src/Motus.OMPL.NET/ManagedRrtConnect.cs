@@ -112,12 +112,23 @@ internal static class ManagedRrtConnect
                 // A fixed-base shortcut may replace a bridge only through the usual
                 // collision check. That simplifier does not check path constraints, so
                 // keep both bridge vertices if constraints are active.
-                var simplified = sameVertex || !constraints.Enabled
-                    ? PathSimplifier.Simplify(raw, robot, checker, scene, simplifyStep)
-                    : PathSimplifier.Simplify(raw.GetRange(0, pathFromStart.Count), robot, checker, scene, simplifyStep)
-                        .Concat(PathSimplifier.Simplify(raw.GetRange(pathFromStart.Count, pathFromGoal.Count),
-                            robot, checker, scene, simplifyStep))
-                        .ToList();
+                IReadOnlyList<JointState> simplified;
+                if (sameVertex || !constraints.Enabled)
+                {
+                    if (!PathSimplifier.TrySimplify(raw, checker, scene, simplifyStep,
+                            out simplified, out var rejectedAnchor))
+                        return PathSimplifier.RejectionFailure(plannerLabel, rejectedAnchor);
+                }
+                else
+                {
+                    if (!PathSimplifier.TrySimplify(raw.GetRange(0, pathFromStart.Count), checker, scene, simplifyStep,
+                            out var fromStart, out var rejectedStartAnchor))
+                        return PathSimplifier.RejectionFailure(plannerLabel, rejectedStartAnchor);
+                    if (!PathSimplifier.TrySimplify(raw.GetRange(pathFromStart.Count, pathFromGoal.Count), checker, scene, simplifyStep,
+                            out var towardGoal, out var rejectedGoalAnchor))
+                        return PathSimplifier.RejectionFailure(plannerLabel, pathFromStart.Count + rejectedGoalAnchor);
+                    simplified = fromStart.Concat(towardGoal).ToList();
+                }
                 return PlanningPipeline.BuildTrajectory(robot, simplified, request.Options, checker, usedNative: false, plannerLabel);
             }
 

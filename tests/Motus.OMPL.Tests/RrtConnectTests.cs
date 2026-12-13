@@ -70,13 +70,30 @@ public class RrtConnectTests
     var opts = new PlanningOptions { CollisionScene = scene, MaxJointStepRadians = 0.08, CollisionChecker = checker };
     for (var seed = 0; seed < 32; seed++)
     {
-      var planner = new RrtConnectPlanner(checker, new RrtConnectOptions { MaxIterations = 10000, RandomSeed = seed });
+      var planner = new RrtConnectPlanner(checker, new RrtConnectOptions { MaxIterations = 10000, RandomSeed = seed, PreferManaged = true });
       var result = planner.Plan(new PlanningRequest(robot, start, goal, opts));
+      if (seed == 15)
+      {
+        // This deterministic path used to emit its third edge even though the
+        // shortcut pass had rejected that edge at its configured half-step.
+        Assert.False(result.Success);
+        Assert.Null(result.Trajectory);
+        var rejection = Assert.Single(result.Messages);
+        Assert.Equal(PlanningMessageCodes.PathCollision, rejection.Code);
+        Assert.Contains("waypoint 8", rejection.Message);
+        Assert.Contains("waypoint 9", rejection.Message);
+        continue;
+      }
+
       Assert.True(result.Success, $"seed={seed}: {string.Join("; ", result.Errors)}");
-      var first = result.Trajectory!.Points[0].JointState;
-      var last = result.Trajectory.Points[^1].JointState;
+      var points = result.Trajectory!.Points;
+      var first = points[0].JointState;
+      var last = points[^1].JointState;
       Assert.True(JointNear(first, start), $"seed={seed}: path should start at start");
       Assert.True(JointNear(last, goal), $"seed={seed}: path should end at goal");
+      for (var i = 1; i < points.Count; i++)
+        Assert.True(checker.SegmentCollisionFree(points[i-1].JointState, points[i].JointState, scene, .06),
+          $"seed={seed}: edge {i} must be clear at the configured shortcut step");
     }
   }
 
