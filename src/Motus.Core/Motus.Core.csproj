@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Motus.Geometry" />
+    <InternalsVisibleTo Include="Motus.OMPL.NET" />
   </ItemGroup>
 
 </Project>

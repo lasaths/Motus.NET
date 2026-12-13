@@ -195,12 +195,10 @@ internal static class ManagedRrtConnect
             return sphere.SegmentCollisionFree(fullFrom, fullTo, scene, stepRadians);
         }
 
-        if (stepRadians <= 0) stepRadians = 1e-3;
+        // A non-representable or over-budget edge is not a validated edge.
+        if (!SegmentSampling.TryGetSubdivisionCount(from, to, stepRadians, out var steps))
+            return false;
         var n = from.Length;
-        var maxDelta = 0.0;
-        for (var i = 0; i < n; i++)
-            maxDelta = Math.Max(maxDelta, Math.Abs(to[i] - from[i]));
-        var steps = Math.Max(1, (int)Math.Ceiling(maxDelta / stepRadians));
 
         for (var s = 0; s <= steps; s++)
         {
