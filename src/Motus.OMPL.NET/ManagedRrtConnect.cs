@@ -109,33 +109,72 @@ internal static class ManagedRrtConnect
                     .Select(q => new JointState(space.ToFull(q).Positions.ToArray()))
                     .ToList();
                 var simplifyStep = options.StepRadians * 0.5;
-                // A fixed-base shortcut may replace a bridge only through the usual
-                // collision check. That simplifier does not check path constraints, so
-                // keep both bridge vertices if constraints are active.
+                // Only replace an edge after checking both collision and any active
+                // TCP constraints. With constraints, preserve the checked bridge itself.
+                Func<JointState, JointState, bool>? constraintSegmentFree = constraints.Enabled
+                    ? (a, b) => ConstraintSegmentFree(a, b, constraints, simplifyStep)
+                    : null;
                 IReadOnlyList<JointState> simplified;
                 if (sameVertex || !constraints.Enabled)
                 {
                     if (!PathSimplifier.TrySimplify(raw, checker, scene, simplifyStep,
-                            out simplified, out var rejectedAnchor))
+                            out simplified, out var rejectedAnchor, constraintSegmentFree))
                         return PathSimplifier.RejectionFailure(plannerLabel, rejectedAnchor);
                 }
                 else
                 {
                     if (!PathSimplifier.TrySimplify(raw.GetRange(0, pathFromStart.Count), checker, scene, simplifyStep,
-                            out var fromStart, out var rejectedStartAnchor))
+                            out var fromStart, out var rejectedStartAnchor, constraintSegmentFree))
                         return PathSimplifier.RejectionFailure(plannerLabel, rejectedStartAnchor);
                     if (!PathSimplifier.TrySimplify(raw.GetRange(pathFromStart.Count, pathFromGoal.Count), checker, scene, simplifyStep,
-                            out var towardGoal, out var rejectedGoalAnchor))
+                            out var towardGoal, out var rejectedGoalAnchor, constraintSegmentFree))
                         return PathSimplifier.RejectionFailure(plannerLabel, pathFromStart.Count + rejectedGoalAnchor);
                     simplified = fromStart.Concat(towardGoal).ToList();
                 }
-                return PlanningPipeline.BuildTrajectory(robot, simplified, request.Options, checker, usedNative: false, plannerLabel);
+                if (constraints.Enabled && checker is not null)
+                {
+                    // A checker can reject an edge even if all sampled poses pass.
+                    for (var i = 0; i + 1 < simplified.Count; i++)
+                    {
+                        if (!checker.SegmentCollisionFree(simplified[i], simplified[i + 1], scene, simplifyStep))
+                            return PathSimplifier.RejectionFailure(plannerLabel, i);
+                    }
+                }
+                var result = PlanningPipeline.BuildTrajectory(
+                    robot, simplified, request.Options, checker, usedNative: false, plannerLabel);
+                if (constraints.Enabled && result.Trajectory is { } trajectory)
+                {
+                    foreach (var point in trajectory.Points)
+                    {
+                        if (!PlanningPipeline.TryValidateConstraints(constraints, point.JointState, out var reason))
+                            return PlanningPipeline.ConstraintFailure("planned path", reason);
+                    }
+                }
+                return result;
             }
 
             (treeA, treeB) = (treeB, treeA);
         }
 
         return PlanningResult.Failed(new[] { $"RRT-Connect failed after {options.MaxIterations} iterations." });
+    }
+
+    private static bool ConstraintSegmentFree(JointState from, JointState to,
+        PlanningPipeline.ConstraintContext constraints, double stepRadians)
+    {
+        if (!SegmentSampling.TryGetSubdivisionCount(from.Positions, to.Positions, stepRadians, out var steps))
+            return false;
+        var q = new double[from.Positions.Length];
+        var state = JointState.Wrap(q);
+        for (var s = 0; s <= steps; s++)
+        {
+            var alpha = (double)s / steps;
+            for (var i = 0; i < q.Length; i++)
+                q[i] = from.Positions[i] + alpha * (to.Positions[i] - from.Positions[i]);
+            if (!PlanningPipeline.TryValidateConstraints(constraints, state, out _))
+                return false;
+        }
+        return true;
     }
 
     private static double[] Sample(Random rng, double[] goal, IReadOnlyList<JointLimit> limits, double goalBias)

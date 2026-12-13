@@ -124,10 +124,16 @@ private:
 
 static int WritePath(const og::PathGeometric& path, int dims, int max_states, double* out_path, int* out_count)
 {
+    *out_count = 0;
+    if (max_states <= 0 || path.getStateCount() > static_cast<std::size_t>(max_states))
+    {
+        motus_set_last_error("solution exceeds path-state capacity");
+        return MOTUS_OMPL_ERR;
+    }
+
     int written = 0;
     for (unsigned int i = 0; i < path.getStateCount(); ++i)
     {
-        if (written >= max_states) break;
         const auto* st = path.getState(i);
         const auto* rv = st->as<ob::RealVectorStateSpace::StateType>();
         for (int j = 0; j < dims; ++j)
@@ -386,9 +392,9 @@ int motus_ompl_plan(
     }
 
     const auto solved = SolvePlanner(planner, max_iterations, max_plan_time_sec);
-    if (!solved)
+    if (solved != ob::PlannerStatus::EXACT_SOLUTION || !pdef->hasExactSolution())
     {
-        motus_set_last_error("planner failed");
+        motus_set_last_error("planner did not find an exact solution");
         return MOTUS_OMPL_ERR;
     }
 

@@ -112,7 +112,7 @@ public sealed class ManagedRrtConnectJoinTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void FixedBaseWithConstraints_KeepsBridgeOutOfCollisionOnlyShortcutting()
+    public void FixedBaseWithConstraints_ValidatesExistingEdgesWithoutReplacingTheBridge()
     {
         var robot = PresetLoader.LoadRobotModelByName("UR5e");
         var checker = new ClearShortcutRecorder();
@@ -131,16 +131,16 @@ public sealed class ManagedRrtConnectJoinTests(ITestOutputHelper output)
 
         Assert.True(plan.Success, string.Join("; ", plan.Errors));
         Assert.Equal(new double[] { 0, .5, 1.5, 2 }, plan.Trajectory!.Points.Select(p => p.JointState.Positions[0]));
-        Assert.Equal(0, checker.Shortcuts);
+        Assert.Equal(new (double, double)[] { (0, .5), (.5, 1.5), (1.5, 2) }, checker.CheckedEdges);
     }
 
     private sealed class ClearShortcutRecorder : ICollisionChecker
     {
-        public int Shortcuts { get; private set; }
+        public List<(double, double)> CheckedEdges { get; } = [];
         public bool IsCollisionFree(JointState state, CollisionScene scene) => true;
         public bool SegmentCollisionFree(JointState from, JointState to, CollisionScene scene, double configurationStep)
         {
-            Shortcuts++;
+            CheckedEdges.Add((from.Positions[0], to.Positions[0]));
             return true;
         }
     }
