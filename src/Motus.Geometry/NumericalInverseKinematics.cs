@@ -129,7 +129,9 @@ public sealed class NumericalInverseKinematics : IInverseKinematics
     /// <summary>Refine from <paramref name="seed"/> only — used by LIN to stay on the current branch.</summary>
     public bool TrySolveNear(CartesianPose target, JointState seed, out JointState solution)
     {
-        var r = TrySolveInternalDetailed(target, seed);
+        var r = !IsFinitePose(target) || !IsFiniteJoints(seed) || seed.AxisCount != _limits.Count
+            ? new NumericalIkResult(false, seed, NumericalIkFailureReasons.InvalidInput, 0)
+            : TrySolveInternalDetailed(target, seed);
         solution = r.Solution;
         LastFailureReason = r.FailureReason;
         LastIterations = r.Iterations;
@@ -159,7 +161,8 @@ public sealed class NumericalInverseKinematics : IInverseKinematics
 
     private NumericalIkResult TrySolveInternalDetailed(CartesianPose target, JointState seed)
     {
-        var q = (double[])seed.Positions.Clone();
+        // The first FK check must see the same in-limit state we can return.
+        var q = Clamp(seed.Positions);
         var targetM = Transforms.FromFrame(target.Tcp);
 
         var maxIter = Math.Max(1, _opts.MaxIterations);
@@ -177,10 +180,9 @@ public sealed class NumericalInverseKinematics : IInverseKinematics
             var posErr = PositionError(current, targetM);
             var rotErr = RotationError(current, targetM);
 
-            if (posErr < posTol && rotErr < rotTol)
+            if (posErr < posTol && OrientationWithinTolerance(current, targetM, rotErr, rotTol))
             {
-                var sol = new JointState(Clamp(q));
-                return new NumericalIkResult(true, sol, null, iter + 1);
+                return new NumericalIkResult(true, new JointState(q), null, iter + 1);
             }
 
             if (iter > 50 && (posErr > 0.5 || rotErr > 1.0))
@@ -236,7 +238,7 @@ public sealed class NumericalInverseKinematics : IInverseKinematics
         var solution = new JointState(Clamp(q));
         var finalCheck = Transforms.TcpFromJoints(_fk, solution.Positions, _baseM, _toolM);
         var ok = PositionError(finalCheck, targetM) < finalPosTol
-            && RotationError(finalCheck, targetM) < finalRotTol;
+            && OrientationWithinTolerance(finalCheck, targetM, RotationError(finalCheck, targetM), finalRotTol);
         return new NumericalIkResult(ok, solution, ok ? null : NumericalIkFailureReasons.NoConvergence, maxIter);
     }
 
@@ -395,6 +397,18 @@ public sealed class NumericalInverseKinematics : IInverseKinematics
     {
         var rErr = PoseErrorVector(current, target);
         return Math.Sqrt(rErr[3] * rErr[3] + rErr[4] * rErr[4] + rErr[5] * rErr[5]);
+    }
+
+    private static bool OrientationWithinTolerance(double[] current, double[] target, double skewNorm, double tolerance)
+    {
+        // The existing linearization measures 2|sin(theta)|, which vanishes both
+        // at zero and at pi. Keep its near-zero threshold, and also check the
+        // true angle using the trace of R_target^T R_current to disambiguate.
+        if (!(skewNorm < tolerance)) return false;
+        var trace = target[0] * current[0] + target[4] * current[4] + target[8] * current[8]
+                  + target[1] * current[1] + target[5] * current[5] + target[9] * current[9]
+                  + target[2] * current[2] + target[6] * current[6] + target[10] * current[10];
+        return Math.Atan2(skewNorm * 0.5, (trace - 1.0) * 0.5) < tolerance;
     }
 
     private static double[] PoseErrorVector(double[] current, double[] target)
