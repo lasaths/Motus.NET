@@ -69,8 +69,9 @@ internal static class NativeOmplPlanner
                     waypoints.Add(space.ToFull(q));
                 }
 
-                var simplified = PathSimplifier.Simplify(
-                    waypoints, robot, checker, scene, options.StepRadians * 0.5);
+                if (!PathSimplifier.TrySimplify(waypoints, checker, scene, options.StepRadians * 0.5,
+                        out var simplified, out var rejectedAnchor))
+                    return PathSimplifier.RejectionFailure(plannerLabel, rejectedAnchor);
                 return PlanningPipeline.BuildTrajectory(robot, simplified, request.Options, checker, usedNative: true, plannerLabel);
             }
         }
