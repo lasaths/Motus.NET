@@ -6,6 +6,7 @@ namespace Motus.Geometry;
 public sealed class SerialForwardKinematics : IFkSolver
 {
     private readonly SerialJointChain _chain;
+    internal int JointCount => _chain.Joints.Length;
 
     public SerialForwardKinematics(SerialJointChain chain) => _chain = chain;
 

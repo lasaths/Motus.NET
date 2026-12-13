@@ -10,34 +10,45 @@ public static class TriangleCollision
         Frame sphereCenter, double sphereRadius,
         Frame v0, Frame v1, Frame v2, Frame triFrame)
     {
-        // PONYTAIL: Transform sphere center to triangle local space
-        var localSphereCenter = Transforms.ToFrame(
-            Transforms.Multiply(Transforms.Inverse(Transforms.FromFrame(triFrame)),
-                              Transforms.FromFrame(sphereCenter)));
-
-        // PONYTAIL: Test axis 1: Triangle face normal
-        var normal = ComputeTriangleNormal(triFrame);
-        if (!ProjectAndTestOverlap(localSphereCenter, sphereRadius, v0, v1, v2, normal))
-            return false;
-
-        // PONYTAIL: Test axes 2-4: Sphere center to triangle vertices
-        var axis0 = new double[] { v0.X - localSphereCenter.X, v0.Y - localSphereCenter.Y, v0.Z - localSphereCenter.Z };
-        Normalize(axis0);
-        if (!ProjectAndTestOverlap(localSphereCenter, sphereRadius, v0, v1, v2, axis0))
-            return false;
-
-        var axis1 = new double[] { v1.X - localSphereCenter.X, v1.Y - localSphereCenter.Y, v1.Z - localSphereCenter.Z };
-        Normalize(axis1);
-        if (!ProjectAndTestOverlap(localSphereCenter, sphereRadius, v0, v1, v2, axis1))
-            return false;
-
-        var axis2 = new double[] { v2.X - localSphereCenter.X, v2.Y - localSphereCenter.Y, v2.Z - localSphereCenter.Z };
-        Normalize(axis2);
-        if (!ProjectAndTestOverlap(localSphereCenter, sphereRadius, v0, v1, v2, axis2))
-            return false;
-
-        return true;  // All axes overlap - collision
+        var local = SphereInTriangleFrame(sphereCenter, triFrame, out var normal);
+        return SphereTriangleOverlapLocal(local, sphereRadius, v0, v1, v2, normal);
     }
+
+    internal static Frame SphereInTriangleFrame(Frame center, Frame triangleFrame, out Vec3 normal)
+    {
+        Span<double> m = stackalloc double[16];
+        Transforms.FromFrameInto(m, triangleFrame);
+        // Keep the existing pose Z axis (not a normal derived from the vertices).
+        normal = new Vec3(m[2], m[6], m[10]);
+        // Take just the translation column of inverse(triangleFrame) * center.
+        // Keep the inverse and product operation order, including addition to zero.
+        return new Frame(
+            InverseTranslationColumn(m, 0, center),
+            InverseTranslationColumn(m, 1, center),
+            InverseTranslationColumn(m, 2, center));
+    }
+
+    private static double InverseTranslationColumn(ReadOnlySpan<double> m, int col, Frame center)
+    {
+        var a = m[col]; var b = m[col + 4]; var c = m[col + 8];
+        var offset = -(a * m[3] + b * m[7] + c * m[11]);
+        var sum = 0.0;
+        sum += a * center.X;
+        sum += b * center.Y;
+        sum += c * center.Z;
+        sum += offset;
+        return sum;
+    }
+
+    internal static bool SphereTriangleOverlapLocal(
+        Frame center, double radius, Frame v0, Frame v1, Frame v2, Vec3 normal) =>
+        ProjectAndTestOverlap(center, radius, v0, v1, v2, normal) &&
+        ProjectAndTestOverlap(center, radius, v0, v1, v2, VertexAxis(v0, center)) &&
+        ProjectAndTestOverlap(center, radius, v0, v1, v2, VertexAxis(v1, center)) &&
+        ProjectAndTestOverlap(center, radius, v0, v1, v2, VertexAxis(v2, center));
+
+    private static Vec3 VertexAxis(Frame vertex, Frame center) =>
+        Normalized(new Vec3(vertex.X - center.X, vertex.Y - center.Y, vertex.Z - center.Z));
 
     /// <summary>Test triangle-triangle overlap using the triangle SAT axes.</summary>
     public static bool TriangleTriangleOverlap(
@@ -116,7 +127,7 @@ public static class TriangleCollision
 
     private static bool ProjectAndTestOverlap(
         Frame sphereCenter, double sphereRadius,
-        Frame v0, Frame v1, Frame v2, double[] axis)
+        Frame v0, Frame v1, Frame v2, Vec3 axis)
     {
         // PONYTAIL: Project triangle vertices to axis
         var projV0 = Dot(v0, axis);
@@ -136,26 +147,6 @@ public static class TriangleCollision
         return !(sphereMax < triMin || triMax < sphereMin);
     }
 
-    private static double[] ComputeTriangleNormal(Frame triFrame)
-    {
-        // PONYTAIL: Normal from frame Z axis (simplified - assumes pose Z is normal)
-        var m = Transforms.FromFrame(triFrame);
-        return new[] { m[2], m[6], m[10] };  // Z column
-    }
-
-    private static double Dot(Frame f, double[] axis)
-    {
-        return f.X * axis[0] + f.Y * axis[1] + f.Z * axis[2];
-    }
-
-    private static void Normalize(double[] v)
-    {
-        var len = Math.Sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-        if (len > 1e-10)
-        {
-            v[0] /= len;
-            v[1] /= len;
-            v[2] /= len;
-        }
-    }
+    private static double Dot(Frame f, Vec3 axis) =>
+        f.X * axis.X + f.Y * axis.Y + f.Z * axis.Z;
 }

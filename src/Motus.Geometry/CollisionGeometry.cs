@@ -604,8 +604,7 @@ public static class CollisionGeometry
         if (!TryGetMeshBvh(bvhCache, mesh, out var bvh))
             return SphereAabbOverlap(linkCenter, linkRadius, mesh);
 
-        var localSphere = Transforms.ToFrame(
-            Transforms.Multiply(Transforms.Inverse(Transforms.FromFrame(mesh.Pose)), Transforms.FromFrame(linkCenter)));
+        var localSphere = TriangleCollision.SphereInTriangleFrame(linkCenter, mesh.Pose, out var normal);
         if (!bvh.OverlapsSphere(localSphere, linkRadius)) return false;
 
         if (mesh.MeshIndices is null || mesh.MeshVertices is null) return false;
@@ -618,7 +617,7 @@ public static class CollisionGeometry
             var v0 = Vertex(mesh.MeshVertices, mesh.MeshIndices[baseIdx]);
             var v1 = Vertex(mesh.MeshVertices, mesh.MeshIndices[baseIdx + 1]);
             var v2 = Vertex(mesh.MeshVertices, mesh.MeshIndices[baseIdx + 2]);
-            if (TriangleCollision.SphereTriangleOverlap(linkCenter, linkRadius, v0, v1, v2, mesh.Pose))
+            if (TriangleCollision.SphereTriangleOverlapLocal(localSphere, linkRadius, v0, v1, v2, normal))
                 return true;
         }
         return false;
@@ -734,11 +733,23 @@ public static class CollisionGeometry
         return dx * dx + dy * dy + dz * dz < radius * radius;
     }
 
-    private static Frame WorldToLocal(Frame point, Frame objectPose)
+    internal static Frame WorldToLocal(Frame point, Frame objectPose)
     {
-        var inv = Transforms.Inverse(Transforms.FromFrame(objectPose));
-        Transforms.TransformPointInto(inv, point.X, point.Y, point.Z, out var x, out var y, out var z);
-        return new Frame(x, y, z);
+        Span<double> m = stackalloc double[16];
+        Transforms.FromFrameInto(m, objectPose);
+        // Evaluate the point against the rows of the rigid inverse without constructing it.
+        // Do not rewrite as R^T * (p - t): keep the previous operation order at contacts.
+        return new Frame(
+            ProjectInverseRow(m, 0, point),
+            ProjectInverseRow(m, 1, point),
+            ProjectInverseRow(m, 2, point));
+    }
+
+    private static double ProjectInverseRow(ReadOnlySpan<double> m, int col, Frame p)
+    {
+        var a = m[col]; var b = m[col + 4]; var c = m[col + 8];
+        var t = -(a * m[3] + b * m[7] + c * m[11]);
+        return a * p.X + b * p.Y + c * p.Z + t;
     }
 
     private static bool TryGetMeshBvh(Dictionary<int, BvhNode> cache, CollisionObject mesh, out BvhNode bvh)

@@ -6,6 +6,7 @@ namespace Motus.Geometry;
 public sealed class RobotMeshCollisionChecker : ICollisionChecker, ICollisionContactReporter
 {
     private readonly IFkSolver _fk;
+    private readonly int? _jointCount;
     private BaseFrame _base;
     private readonly ToolFrame _tool;
     private readonly RobotCollisionModel? _robotCollision;
@@ -68,6 +69,7 @@ public sealed class RobotMeshCollisionChecker : ICollisionChecker, ICollisionCon
     {
         _selfMinLinkGap = Math.Max(1, selfCollisionMinLinkGap);
         _fk = KinematicsResolver.CreateFkSolver(robot.Preset, chain);
+        _jointCount = KinematicsResolver.KnownJointCount(_fk);
         _base = robot.Preset.BaseFrame;
         _tool = robot.Preset.ToolFrame;
         _robotCollision = robot.CollisionModel;
@@ -292,12 +294,9 @@ public sealed class RobotMeshCollisionChecker : ICollisionChecker, ICollisionCon
 
     public bool SegmentCollisionFree(JointState from, JointState to, CollisionScene scene, double stepRadians)
     {
-        if (stepRadians <= 0) stepRadians = 1e-3;
+        if (!SegmentSampling.TryGetSubdivisionCount(from.Positions, to.Positions, stepRadians, out var steps, _jointCount))
+            return false;
         var n = from.AxisCount;
-        var maxDelta = 0.0;
-        for (var i = 0; i < n; i++)
-            maxDelta = Math.Max(maxDelta, Math.Abs(to.Positions[i] - from.Positions[i]));
-        var steps = Math.Max(1, (int)Math.Ceiling(maxDelta / stepRadians));
 
         if (_segmentQ is null || _segmentQ.Length != n)
         {
@@ -380,19 +379,15 @@ public sealed class RobotMeshCollisionChecker : ICollisionChecker, ICollisionCon
                 if (scene.IsPairAllowed(entry.Geometry.Name, CollisionBodies.RobotLink(link.LinkIndex))) continue;
                 if (scene.IsPairAllowed(entry.Geometry.Name, link.Geometry.Name)) continue;
                 var linkMat = Transforms.Multiply(_baseM, linkMats[link.LinkIndex]);
-                var linkWorldM = CollisionGeometry.ComposeWorldMatrix(linkMat, link.Geometry.Pose);
 
-                CollisionGeometry.TransformLocalAabbToWorld(entry.Geometry, attWorldM, _scratch.WorldAabbMin, _scratch.WorldAabbMax);
-                CollisionGeometry.TransformLocalAabbToWorld(link.Geometry, linkWorldM, _scratch.WorldAabbMinB, _scratch.WorldAabbMaxB);
-                if (!CollisionGeometry.AabbAabbOverlap(
-                        _scratch.WorldAabbMin, _scratch.WorldAabbMax,
-                        _scratch.WorldAabbMinB, _scratch.WorldAabbMaxB))
-                    continue;
-
+                // The mesh pair routine already checks its posed AABBs. Mesh-local
+                // bounds are not defined for primitives; treating missing bounds as
+                // a point at the origin can incorrectly reject mixed-shape contacts.
                 bool hit;
                 if (entry.Geometry.Shape == CollisionShape.Mesh && link.Geometry.Shape == CollisionShape.Mesh)
                     hit = CollisionGeometry.IntersectsMeshesAtPoses(
-                        entry.Geometry, attWorldM, link.Geometry, linkWorldM, link.LocalBvh, _scratch);
+                        entry.Geometry, attWorldM, link.Geometry,
+                        CollisionGeometry.ComposeWorldMatrix(linkMat, link.Geometry.Pose), link.LocalBvh, _scratch);
                 else
                     hit = CollisionGeometry.IntersectsAtPose(
                         entry.Geometry, attWorldM,
