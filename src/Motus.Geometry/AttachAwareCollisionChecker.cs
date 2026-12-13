@@ -7,6 +7,7 @@ public sealed class AttachAwareCollisionChecker : ICollisionChecker
 {
     private readonly ICollisionChecker _inner;
     private readonly IFkSolver _fk;
+    private readonly int? _jointCount;
     private readonly BaseFrame _base;
     private readonly ToolFrame _tool;
     private readonly IReadOnlyList<AttachedBody> _attached;
@@ -26,6 +27,7 @@ public sealed class AttachAwareCollisionChecker : ICollisionChecker
     {
         _inner = inner;
         _fk = fk;
+        _jointCount = KinematicsResolver.KnownJointCount(fk);
         _base = baseFrame;
         _tool = toolFrame;
         _attached = attached;
@@ -39,13 +41,12 @@ public sealed class AttachAwareCollisionChecker : ICollisionChecker
 
     public bool SegmentCollisionFree(JointState from, JointState to, CollisionScene scene, double stepRadians)
     {
-        if (stepRadians <= 0) stepRadians = 1e-3;
+        if (!SegmentSampling.TryGetSubdivisionCount(
+            from.Positions, to.Positions, stepRadians, out var steps, _attached.Count > 0 ? _jointCount : null))
+            return false;
+        if (stepRadians <= 0) stepRadians = SegmentSampling.DefaultConfigurationStep;
         if (!_inner.SegmentCollisionFree(from, to, scene, stepRadians)) return false;
         var n = from.AxisCount;
-        var maxDelta = 0.0;
-        for (var i = 0; i < n; i++)
-            maxDelta = Math.Max(maxDelta, Math.Abs(to.Positions[i] - from.Positions[i]));
-        var steps = Math.Max(1, (int)Math.Ceiling(maxDelta / stepRadians));
 
         if (_segmentQ is null || _segmentQ.Length != n)
         {

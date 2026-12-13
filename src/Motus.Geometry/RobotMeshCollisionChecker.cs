@@ -6,6 +6,7 @@ namespace Motus.Geometry;
 public sealed class RobotMeshCollisionChecker : ICollisionChecker, ICollisionContactReporter
 {
     private readonly IFkSolver _fk;
+    private readonly int? _jointCount;
     private BaseFrame _base;
     private readonly ToolFrame _tool;
     private readonly RobotCollisionModel? _robotCollision;
@@ -68,6 +69,7 @@ public sealed class RobotMeshCollisionChecker : ICollisionChecker, ICollisionCon
     {
         _selfMinLinkGap = Math.Max(1, selfCollisionMinLinkGap);
         _fk = KinematicsResolver.CreateFkSolver(robot.Preset, chain);
+        _jointCount = KinematicsResolver.KnownJointCount(_fk);
         _base = robot.Preset.BaseFrame;
         _tool = robot.Preset.ToolFrame;
         _robotCollision = robot.CollisionModel;
@@ -292,12 +294,9 @@ public sealed class RobotMeshCollisionChecker : ICollisionChecker, ICollisionCon
 
     public bool SegmentCollisionFree(JointState from, JointState to, CollisionScene scene, double stepRadians)
     {
-        if (stepRadians <= 0) stepRadians = 1e-3;
+        if (!SegmentSampling.TryGetSubdivisionCount(from.Positions, to.Positions, stepRadians, out var steps, _jointCount))
+            return false;
         var n = from.AxisCount;
-        var maxDelta = 0.0;
-        for (var i = 0; i < n; i++)
-            maxDelta = Math.Max(maxDelta, Math.Abs(to.Positions[i] - from.Positions[i]));
-        var steps = Math.Max(1, (int)Math.Ceiling(maxDelta / stepRadians));
 
         if (_segmentQ is null || _segmentQ.Length != n)
         {

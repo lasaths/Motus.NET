@@ -4,6 +4,13 @@ namespace Motus.Geometry;
 
 public static class KinematicsResolver
 {
+    internal static int? KnownJointCount(IFkSolver fk) => fk switch
+    {
+        DhForwardKinematics dh => dh.JointCount,
+        SerialForwardKinematics serial => serial.JointCount,
+        _ => null
+    };
+
     public static IFkSolver CreateFkSolver(RobotPreset preset, SerialJointChain? serialChain = null)
     {
         if (Units.IsStewart(preset))

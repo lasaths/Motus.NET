@@ -64,8 +64,8 @@ public sealed class FreeFlyerHullCollisionChecker : IBaseFrameCollisionChecker
     public bool SegmentCollisionFree(JointState from, JointState to, CollisionScene scene, double configurationStep)
     {
         // Without an explicit base path, only endpoints at the default base are meaningful.
-        _ = configurationStep;
-        return IsCollisionFree(from, scene) && IsCollisionFree(to, scene);
+        return SegmentSampling.HasFiniteSegment(from.Positions, to.Positions, configurationStep) &&
+            IsCollisionFree(from, scene) && IsCollisionFree(to, scene);
     }
 
     private static bool Intersects(Frame link, double linkRadius, CollisionObject obj) =>

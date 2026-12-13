@@ -29,6 +29,9 @@ public sealed class MeshCollisionChecker : ICollisionChecker
         return LinkEnvelopeCollision.SceneObstacleFree(origins, radii, scene, (link, r, obj) => Intersects(link, r, obj));
     }
 
+    bool ICollisionChecker.SegmentCollisionFree(JointState from, JointState to, CollisionScene scene, double configurationStep) =>
+        SegmentSampling.CheckDiscrete(this, from, to, scene, configurationStep, _fk.JointCount);
+
     private void BuildBvhCache(CollisionScene scene)
     {
         foreach (var meshObj in scene.Objects.Where(o => o.Shape == CollisionShape.Mesh))

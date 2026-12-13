@@ -38,26 +38,12 @@ public interface ICollisionChecker
     /// Discrete segment check; default samples intermediate configurations.
     /// <paramref name="configurationStep"/> is in the same units as <see cref="JointState.Positions"/>
     /// (radians for revolute axes, meters for prismatic).
+    /// The default sampler returns false for invalid inputs or more than 65,536 subdivisions;
+    /// false therefore means the segment was not verified clear. A finite non-positive step
+    /// uses the historical 0.001 step.
     /// </summary>
-    bool SegmentCollisionFree(JointState from, JointState to, CollisionScene scene, double configurationStep)
-    {
-        if (configurationStep <= 0) configurationStep = 1e-3;
-        var n = from.AxisCount;
-        var maxDelta = 0.0;
-        for (var i = 0; i < n; i++)
-            maxDelta = Math.Max(maxDelta, Math.Abs(to.Positions[i] - from.Positions[i]));
-        var steps = Math.Max(1, (int)Math.Ceiling(maxDelta / configurationStep));
-        for (var s = 0; s <= steps; s++)
-        {
-            var alpha = (double)s / steps;
-            var q = new double[n];
-            for (var i = 0; i < n; i++)
-                q[i] = from.Positions[i] + alpha * (to.Positions[i] - from.Positions[i]);
-            if (!IsCollisionFree(new JointState(q), scene))
-                return false;
-        }
-        return true;
-    }
+    bool SegmentCollisionFree(JointState from, JointState to, CollisionScene scene, double configurationStep) =>
+        SegmentSampling.CheckDiscrete(this, from, to, scene, configurationStep);
 }
 
 /// <summary>Collision checker that can name every colliding body pair, not just answer yes/no.</summary>

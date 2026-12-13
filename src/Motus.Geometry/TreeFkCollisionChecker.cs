@@ -367,12 +367,12 @@ public sealed class TreeFkCollisionChecker : ICollisionChecker
 
     public bool SegmentCollisionFree(JointState from, JointState to, CollisionScene scene, double configurationStep)
     {
-        if (configurationStep <= 0) configurationStep = 1e-3;
+        if (!SegmentSampling.TryGetSubdivisionCount(from.Positions, to.Positions, configurationStep, out var steps))
+        {
+            LastHit = "TreeFK collision: invalid segment or sampling budget exceeded.";
+            return false;
+        }
         var n = from.AxisCount;
-        var maxDelta = 0.0;
-        for (var i = 0; i < n; i++)
-            maxDelta = Math.Max(maxDelta, Math.Abs(to.Positions[i] - from.Positions[i]));
-        var steps = Math.Max(1, (int)Math.Ceiling(maxDelta / configurationStep));
 
         if (_segmentQ is null || _segmentQ.Length != n)
         {
