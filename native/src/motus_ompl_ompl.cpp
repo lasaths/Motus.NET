@@ -157,7 +157,8 @@ static ob::SpaceInformationPtr SetupOmplSi(
     space->setBounds(bounds);
 
     auto si = std::make_shared<ob::SpaceInformation>(space);
-    si->setStateValidityChecker([&](const ob::State* s) {
+    // SpaceInformation retains the checker after this setup function returns.
+    si->setStateValidityChecker([dims, validity, validity_userdata](const ob::State* s) {
         return IsValid(s, dims, validity, validity_userdata);
     });
     si->setMotionValidator(std::make_shared<MotusMotionValidator>(
