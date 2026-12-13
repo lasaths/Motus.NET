@@ -13,6 +13,7 @@ public sealed class FclCollisionChecker : ICollisionChecker, IDisposable
 
     private readonly RobotModel _robot;
     private readonly IFkSolver _fk;
+    private readonly int? _jointCount;
     private readonly BaseFrame _base;
     private readonly ToolFrame _tool;
     private readonly IReadOnlyList<AttachedBody> _attached;
@@ -33,6 +34,7 @@ public sealed class FclCollisionChecker : ICollisionChecker, IDisposable
     {
         _robot = robot;
         _fk = KinematicsResolver.CreateFkSolver(robot.Preset, chain);
+        _jointCount = KinematicsResolver.KnownJointCount(_fk);
         _base = robot.Preset.BaseFrame;
         _tool = robot.Preset.ToolFrame;
         _attached = attached ?? Array.Empty<AttachedBody>();
@@ -99,12 +101,9 @@ public sealed class FclCollisionChecker : ICollisionChecker, IDisposable
         if (!_useFcl || HasMeshObstacle(scene))
             return _fallback.SegmentCollisionFree(from, to, scene, stepRadians);
 
-        if (stepRadians <= 0) stepRadians = 1e-3;
+        if (!SegmentSampling.TryGetSubdivisionCount(from.Positions, to.Positions, stepRadians, out var steps, _jointCount))
+            return false;
         var n = from.AxisCount;
-        var maxDelta = 0.0;
-        for (var i = 0; i < n; i++)
-            maxDelta = Math.Max(maxDelta, Math.Abs(to.Positions[i] - from.Positions[i]));
-        var steps = Math.Max(1, (int)Math.Ceiling(maxDelta / stepRadians));
         for (var s = 0; s <= steps; s++)
         {
             var alpha = (double)s / steps;

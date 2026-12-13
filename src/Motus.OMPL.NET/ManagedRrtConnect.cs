@@ -146,7 +146,16 @@ internal static class ManagedRrtConnect
     {
         if (!constraints.Enabled && checker is null) return true;
         if (!space.HasMobility && !constraints.Enabled && checker is SphereCollisionChecker sphere)
-            return sphere.SegmentCollisionFree(from, to, scene, stepRadians);
+        {
+            if (space.UsesFullJointOrder)
+                return sphere.SegmentCollisionFree(from, to, scene, stepRadians);
+
+            // Group embedding reuses a full-state buffer. Snapshot the first endpoint before
+            // embedding the second; the sphere checker must see the robot's actual joint order.
+            var fullFrom = space.ToFull(from).Positions.ToArray();
+            var fullTo = space.ToFull(to).Positions;
+            return sphere.SegmentCollisionFree(fullFrom, fullTo, scene, stepRadians);
+        }
 
         if (stepRadians <= 0) stepRadians = 1e-3;
         var n = from.Length;
