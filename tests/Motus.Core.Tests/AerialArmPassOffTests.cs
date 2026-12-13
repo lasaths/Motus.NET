@@ -57,6 +57,21 @@ public class AerialArmPassOffTests
         Assert.InRange(endPose.X, goal.X - 0.05, goal.X + 0.05);
         Assert.InRange(endPose.Y, goal.Y - 0.05, goal.Y + 0.05);
         Assert.InRange(endPose.Z, goal.Z - 0.05, goal.Z + 0.05);
+
+        // Planning may sample in its own space. The independent validator only knows the
+        // exported poses and must not certify these moving edges from endpoint checks.
+        var validator = new TrajectoryValidator();
+        var motionOnly = validator.Validate(result.Trajectory);
+        Assert.True(motionOnly.IsValid, string.Join("; ", motionOnly.Errors));
+        Assert.Contains("TrajectoryValidator: no collision checker supplied.", motionOnly.Warnings);
+        var withChecker = validator.Validate(result.Trajectory, new()
+        {
+            CollisionChecker = FreeFlyerHullCollisionChecker.ForFreeFlyerBox(aerial.Preset.BaseFrame)
+        });
+        Assert.False(withChecker.IsValid);
+        Assert.NotEmpty(withChecker.Errors);
+        Assert.All(withChecker.Errors, error =>
+            Assert.Contains("moving segment with explicit base poses is unsupported", error));
     }
 
     [Fact]

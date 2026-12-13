@@ -9,7 +9,8 @@ public sealed class TrajectoryValidationOptions
 
 /// <summary>Validate trajectory samples and check joint-space edges with the supplied collision checker.</summary>
 /// <remarks>Collision checks inherit the checker's edge semantics. This is not a swept-volume
-/// certificate, and collision checks do not use per-point base frame overrides.</remarks>
+/// certificate. Trajectories with explicit base poses use a pose-aware checker for recorded
+/// samples. Moving segments in these trajectories are not supported by the collision validator.</remarks>
 public sealed class TrajectoryValidator : ITrajectoryValidator
 {
     public ValidationResult Validate(Trajectory trajectory) =>
@@ -30,6 +31,11 @@ public sealed class TrajectoryValidator : ITrajectoryValidator
             return ValidationResult.Fail(errors);
         }
 
+        var hasExplicitBase = trajectory.Points.Any(p => p.BaseFrameOverride is not null);
+        var baseChecker = collision as IBaseFrameCollisionChecker;
+        if (hasExplicitBase && collision is not null && baseChecker is null)
+            errors.Add("Explicit base pose collision validation requires an IBaseFrameCollisionChecker.");
+
         TrajectoryPoint? prevPt = null;
         var prevIsValid = false;
         double[]? prevVel = null;
@@ -45,10 +51,18 @@ public sealed class TrajectoryValidator : ITrajectoryValidator
             var val = pt.JointState.Validate(limits);
             if (!val.IsValid) errors.AddRange(val.Errors);
 
+            var effectiveBase = pt.BaseFrameOverride ?? trajectory.Robot.Preset.BaseFrame;
+            var baseIsValid = !hasExplicitBase || IsValidBasePose(effectiveBase.Frame);
+            if (!baseIsValid)
+                errors.Add($"Trajectory point {i + 1} has an invalid base pose; coordinates must be finite and orientation must be a unit quaternion.");
+
             // An empty external scene does not rule out self-collision. Do not send invalid
             // joint states to a checker or use them as endpoints for segment/derivative checks.
-            var pointIsValid = timeIsValid && val.IsValid;
-            if (pointIsValid && collision is not null && !collision.IsCollisionFree(pt.JointState, scene))
+            var pointIsValid = timeIsValid && val.IsValid && baseIsValid;
+            if (pointIsValid &&
+                (hasExplicitBase
+                    ? baseChecker is not null && !baseChecker.IsCollisionFree(pt.JointState, scene, effectiveBase)
+                    : collision is not null && !collision.IsCollisionFree(pt.JointState, scene)))
                 errors.Add($"Collision at t={pt.TimeSeconds:F4}s.");
 
             if (pointIsValid && prevIsValid && prevPt is not null)
@@ -56,9 +70,10 @@ public sealed class TrajectoryValidator : ITrajectoryValidator
                 var dt = pt.TimeSeconds - prevPt.TimeSeconds;
                 // SET and WAIT end a dwell, not a joint or base move. Tool state can still change.
                 var isDwell = pt.MotionType is MotionPrimitiveType.Set or MotionPrimitiveType.Wait;
-                if ((dt == 0 || (dt > 0 && isDwell)) &&
-                    (!prevPt.JointState.Positions.AsSpan().SequenceEqual(pt.JointState.Positions) ||
-                    !SameBasePose(prevPt, pt, trajectory.Robot.Preset.BaseFrame.Frame)))
+                bool IsStationary() =>
+                    prevPt.JointState.Positions.AsSpan().SequenceEqual(pt.JointState.Positions) &&
+                    SameBasePose(prevPt, pt, trajectory.Robot.Preset.BaseFrame.Frame);
+                if ((dt == 0 || (dt > 0 && isDwell)) && !IsStationary())
                 {
                     errors.Add(dt == 0
                         ? $"Motion at t={pt.TimeSeconds:F4}s has zero duration."
@@ -88,9 +103,18 @@ public sealed class TrajectoryValidator : ITrajectoryValidator
 
                     // Finite endpoints can still yield an overflowing delta. Do not send an
                     // unrepresentable segment to a checker that interpolates those endpoints.
-                    if (velocityIsFinite && collision is not null &&
-                        !collision.SegmentCollisionFree(prevPt.JointState, pt.JointState, scene, 0.05))
-                        errors.Add($"Collision between t={prevPt.TimeSeconds:F4}s and t={pt.TimeSeconds:F4}s.");
+                    if (velocityIsFinite && collision is not null)
+                    {
+                        if (hasExplicitBase)
+                        {
+                            // The pose-aware interface checks points only. Its joint-only edge method
+                            // would use the checker's configured base and lose the explicit geometry.
+                            if (baseChecker is not null && !IsStationary())
+                                errors.Add($"Collision validation for a moving segment with explicit base poses is unsupported between t={prevPt.TimeSeconds:F4}s and t={pt.TimeSeconds:F4}s; only its recorded poses were checked.");
+                        }
+                        else if (!collision.SegmentCollisionFree(prevPt.JointState, pt.JointState, scene, 0.05))
+                            errors.Add($"Collision between t={prevPt.TimeSeconds:F4}s and t={pt.TimeSeconds:F4}s.");
+                    }
 
                     if (checkAccel && velocityIsFinite && prevVel is not null)
                     {
@@ -124,6 +148,14 @@ public sealed class TrajectoryValidator : ITrajectoryValidator
         if (collision is null)
             warnings.Add("TrajectoryValidator: no collision checker supplied.");
         return errors.Count == 0 ? ValidationResult.Ok(warnings) : ValidationResult.Fail(errors, warnings);
+    }
+
+    private static bool IsValidBasePose(Frame frame)
+    {
+        if (!double.IsFinite(frame.X) || !double.IsFinite(frame.Y) || !double.IsFinite(frame.Z))
+            return false;
+        var normSquared = frame.Qw * frame.Qw + frame.Qx * frame.Qx + frame.Qy * frame.Qy + frame.Qz * frame.Qz;
+        return Math.Abs(normSquared - 1.0) <= 1e-9; // Permit round-off, not a rescaled/undefined orientation.
     }
 
     private static bool SameBasePose(TrajectoryPoint previous, TrajectoryPoint current, Frame defaultBase)
