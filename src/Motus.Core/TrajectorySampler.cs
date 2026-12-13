@@ -3,6 +3,15 @@ namespace Motus.Core;
 /// <summary>Sample joint state along a planned trajectory at a given time.</summary>
 public static class TrajectorySampler
 {
+    /// <summary>
+    /// Sample the stored joint coordinates linearly between waypoints, like the default
+    /// discrete joint-space collision check. Coordinates are not wrapped; any angular
+    /// unwrapping belongs upstream, before the trajectory is checked.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The trajectory is empty, or the sampled interval has incompatible joint states
+    /// or cannot produce a finite configuration.
+    /// </exception>
     public static JointState AtTime(Trajectory trajectory, double elapsedSeconds, out int segmentIndex)
     {
         var pts = trajectory.Points;
@@ -26,7 +35,7 @@ public static class TrajectorySampler
             if (elapsedSeconds < t1 || i == pts.Count - 2)
             {
                 segmentIndex = i;
-                if (t1 <= t0 + 1e-12) return pts[i].JointState;
+                if (t1 <= t0) return pts[i].JointState;
                 var alpha = (elapsedSeconds - t0) / (t1 - t0);
                 return Lerp(pts[i].JointState, pts[i + 1].JointState, Math.Clamp(alpha, 0, 1));
             }
@@ -96,13 +105,14 @@ public static class TrajectorySampler
     private static JointState Lerp(JointState a, JointState b, double alpha)
     {
         var n = a.AxisCount;
+        if (b.AxisCount != n)
+            throw new InvalidOperationException("Cannot sample a segment with different joint counts.");
         var q = new double[n];
         for (var i = 0; i < n; i++)
         {
-            var delta = b.Positions[i] - a.Positions[i];
-            while (delta > Math.PI) delta -= 2 * Math.PI;
-            while (delta < -Math.PI) delta += 2 * Math.PI;
-            q[i] = a.Positions[i] + alpha * delta;
+            q[i] = a.Positions[i] + alpha * (b.Positions[i] - a.Positions[i]);
+            if (!double.IsFinite(q[i]))
+                throw new InvalidOperationException($"Cannot sample joint {i + 1}: interpolation returned a non-finite value.");
         }
         return new JointState(q);
     }

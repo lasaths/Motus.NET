@@ -379,19 +379,15 @@ public sealed class RobotMeshCollisionChecker : ICollisionChecker, ICollisionCon
                 if (scene.IsPairAllowed(entry.Geometry.Name, CollisionBodies.RobotLink(link.LinkIndex))) continue;
                 if (scene.IsPairAllowed(entry.Geometry.Name, link.Geometry.Name)) continue;
                 var linkMat = Transforms.Multiply(_baseM, linkMats[link.LinkIndex]);
-                var linkWorldM = CollisionGeometry.ComposeWorldMatrix(linkMat, link.Geometry.Pose);
 
-                CollisionGeometry.TransformLocalAabbToWorld(entry.Geometry, attWorldM, _scratch.WorldAabbMin, _scratch.WorldAabbMax);
-                CollisionGeometry.TransformLocalAabbToWorld(link.Geometry, linkWorldM, _scratch.WorldAabbMinB, _scratch.WorldAabbMaxB);
-                if (!CollisionGeometry.AabbAabbOverlap(
-                        _scratch.WorldAabbMin, _scratch.WorldAabbMax,
-                        _scratch.WorldAabbMinB, _scratch.WorldAabbMaxB))
-                    continue;
-
+                // The mesh pair routine already checks its posed AABBs. Mesh-local
+                // bounds are not defined for primitives; treating missing bounds as
+                // a point at the origin can incorrectly reject mixed-shape contacts.
                 bool hit;
                 if (entry.Geometry.Shape == CollisionShape.Mesh && link.Geometry.Shape == CollisionShape.Mesh)
                     hit = CollisionGeometry.IntersectsMeshesAtPoses(
-                        entry.Geometry, attWorldM, link.Geometry, linkWorldM, link.LocalBvh, _scratch);
+                        entry.Geometry, attWorldM, link.Geometry,
+                        CollisionGeometry.ComposeWorldMatrix(linkMat, link.Geometry.Pose), link.LocalBvh, _scratch);
                 else
                     hit = CollisionGeometry.IntersectsAtPose(
                         entry.Geometry, attWorldM,

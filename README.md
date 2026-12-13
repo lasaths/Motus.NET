@@ -163,6 +163,7 @@ Motus checks each pose against the robot links, the tool, attached bodies and th
 ### Path planning
 
 - `JointLinearPlanner` interpolates in joint space. It can check each sample for collision.
+- `TrajectorySampler` previews the stored joint coordinates linearly, like the default discrete segment check. It does not choose a different turn for a rotary joint or wrap a linear axis. If you unwrap waypoints, do so before validation.
 - `CartesianLinearPathPlanner` moves the TCP on a straight line. It solves IK at each sample.
 - `SamplingPlanner` finds a path around obstacles. RRT-Connect is the default. PRM* is also available.
 - CHOMP-lite smooths a path after planning. It keeps each changed segment collision-free.
