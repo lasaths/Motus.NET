@@ -74,23 +74,50 @@ internal static class ManagedRrtConnect
             var (extendedA, newIdxA) = Extend(treeA, sample, space.Limits, scene, checker, constraints, space, options);
             if (extendedA && Connect(treeB, treeA.Nodes[newIdxA].Q, space.Limits, scene, checker, constraints, space, options, out var connectIdxB))
             {
-                var pathA = Reconstruct(treeA, newIdxA);
-                var pathB = Reconstruct(treeB, connectIdxB);
-                pathB.Reverse();
-                // Copy each ToFull result — group embedding may reuse a scratch JointState.
-                var rawPlan = pathA.Concat(pathB.Skip(1))
+                // The threshold identifies a candidate, not an already checked edge.
+                // Validate the bridge in start-to-goal order even when the trees swapped.
+                var startTreeFirst = ReferenceEquals(treeA.Nodes[0].Q, start);
+                var from = startTreeFirst ? treeA.Nodes[newIdxA].Q : treeB.Nodes[connectIdxB].Q;
+                var to = startTreeFirst ? treeB.Nodes[connectIdxB].Q : treeA.Nodes[newIdxA].Q;
+                var sameVertex = from.AsSpan().SequenceEqual(to);
+                if (!sameVertex)
+                {
+                    if (options.ShouldCancel?.Invoke() == true)
+                        return PlanningResult.Failed(new[] { "Planning cancelled." });
+                    if (!SegmentValid(from, to, scene, checker, constraints, space, options.StepRadians))
+                    {
+                        (treeA, treeB) = (treeB, treeA);
+                        continue;
+                    }
+                }
+
+                var pathFromStart = startTreeFirst ? Reconstruct(treeA, newIdxA) : Reconstruct(treeB, connectIdxB);
+                var pathFromGoal = startTreeFirst ? Reconstruct(treeB, connectIdxB) : Reconstruct(treeA, newIdxA);
+                pathFromGoal.Reverse();
+                if (sameVertex)
+                    pathFromGoal.RemoveAt(0);
+                var rawPlan = pathFromStart.Concat(pathFromGoal)
                     .Select(q => (double[])q.Clone())
                     .ToList();
-                EnsurePathStartsAtStart(rawPlan, start, goal);
                 options.ReportIteration?.Invoke(options.MaxIterations - 1, options.MaxIterations);
                 if (space.HasMobility)
                     return PlanningPipeline.BuildTrajectoryFromPlanSpace(
                         robot, rawPlan, space, request.Options, checker, usedNative: false, plannerLabel);
 
+                // Copy each ToFull result — group embedding may reuse a scratch JointState.
                 var raw = rawPlan
                     .Select(q => new JointState(space.ToFull(q).Positions.ToArray()))
                     .ToList();
-                var simplified = PathSimplifier.Simplify(raw, robot, checker, scene, options.StepRadians * 0.5);
+                var simplifyStep = options.StepRadians * 0.5;
+                // A fixed-base shortcut may replace a bridge only through the usual
+                // collision check. That simplifier does not check path constraints, so
+                // keep both bridge vertices if constraints are active.
+                var simplified = sameVertex || !constraints.Enabled
+                    ? PathSimplifier.Simplify(raw, robot, checker, scene, simplifyStep)
+                    : PathSimplifier.Simplify(raw.GetRange(0, pathFromStart.Count), robot, checker, scene, simplifyStep)
+                        .Concat(PathSimplifier.Simplify(raw.GetRange(pathFromStart.Count, pathFromGoal.Count),
+                            robot, checker, scene, simplifyStep))
+                        .ToList();
                 return PlanningPipeline.BuildTrajectory(robot, simplified, request.Options, checker, usedNative: false, plannerLabel);
             }
 
@@ -263,14 +290,6 @@ internal static class ManagedRrtConnect
 
     private static double ConfigurationDistance(double[] a, double[] b) =>
         Math.Sqrt(ConfigurationDistanceSquared(a, b));
-
-    private static void EnsurePathStartsAtStart(List<double[]> path, double[] start, double[] goal)
-    {
-        if (path.Count < 2) return;
-        if (ConfigurationDistanceSquared(path[0], start)
-            > ConfigurationDistanceSquared(path[0], goal))
-            path.Reverse();
-    }
 
     private static List<double[]> Reconstruct(RrtTree tree, int index)
     {

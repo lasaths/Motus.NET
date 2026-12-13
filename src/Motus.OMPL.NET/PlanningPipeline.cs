@@ -354,10 +354,10 @@ internal static class PlanningPipeline
             return null;
         scene ??= new CollisionScene();
 
+        // Group embedding can reuse one JointState. Finish checking the start
+        // before embedding the goal, or both names refer to the goal's coordinates.
         var start = space.ToFull(space.Start);
-        var goal = space.ToFull(space.Goal);
         var startBase = space.ToBaseFrame(space.Start);
-        var goalBase = space.ToBaseFrame(space.Goal);
 
         if (!StateCollisionFree(checker, start, scene, startBase))
         {
@@ -371,6 +371,8 @@ internal static class PlanningPipeline
                     PlanningMessageSeverity.Error)
             });
         }
+        var goal = space.ToFull(space.Goal);
+        var goalBase = space.ToBaseFrame(space.Goal);
         if (!StateCollisionFree(checker, goal, scene, goalBase))
         {
             return PlanningResult.Failed(new[]
