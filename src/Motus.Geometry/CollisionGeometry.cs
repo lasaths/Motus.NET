@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using Motus.Core;
 
 namespace Motus.Geometry;
@@ -297,7 +298,7 @@ public static class CollisionGeometry
                 return false;
             }
             case CollisionShape.Sphere:
-                return MeshHitsSpheresLocal(verts, idx, worldM, new[] { (obstacle.Pose, obstacle.ExtentX) });
+                return MeshHitsSingleSphereLocal(verts, idx, worldM, obstacle.Pose, obstacle.ExtentX);
             case CollisionShape.Capsule:
             {
                 // Exact: capsule axis segment vs each triangle (mesh-local), distance ≤ radius; OR legacy sphere chain.
@@ -312,6 +313,26 @@ public static class CollisionGeometry
             default:
                 return false;
         }
+    }
+
+    private static bool MeshHitsSingleSphereLocal(
+        List<double[]> verts, List<int> idx, double[] worldM, Frame center, double radius)
+    {
+        var inv = Transforms.Inverse(worldM);
+        Transforms.TransformPointInto(inv, center.X, center.Y, center.Z, out var px, out var py, out var pz);
+        var r2 = radius * radius;
+        // Read the current lists on each query; never retain their storage or cache derived bounds here.
+        var vertices = CollectionsMarshal.AsSpan(verts);
+        var indices = CollectionsMarshal.AsSpan(idx);
+        for (var t = 0; t + 2 < indices.Length; t += 3)
+        {
+            var a = vertices[indices[t]];
+            var b = vertices[indices[t + 1]];
+            var c = vertices[indices[t + 2]];
+            if (ExactNarrowPhase.PointTriangleDistanceSq(px, py, pz, a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]) <= r2)
+                return true;
+        }
+        return false;
     }
 
     private static bool MeshHitsSpheresLocal(
