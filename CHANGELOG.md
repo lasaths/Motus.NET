@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-14
+
+### Fixed
+
+- Preview sampling uses the stored joint coordinates. It no longer wraps prismatic positions or bounded rotary moves at a full turn. Invalid inputs are rejected. (#67)
+- Trajectory validation rejects malformed timing and joint data, checks self-collision even with an empty environment, and uses recorded base poses where the collision checker supports them. Unsupported base motion fails validation. These are not continuous swept-volume guarantees. (#68, #72)
+- Mixed sphere–mesh checks now detect attached payload contact after translating the robot base. (#69)
+- Collision checks reject edges they cannot sample within the safe step budget and preserve mapped robot coordinates. Managed RRT-Connect and its simplifier reject unverified joins and shortcuts. (#71, #75, #78, #79)
+- Numerical IK checks the true angular residual and evaluates joint limits before accepting a solution. (#73)
+- Native planning keeps OMPL validity callback data alive through a solve and retains independent start, goal and path states for grouped robots. These changes apply to full native builds; the default NuGet release still ships native stubs. (#80, #81)
+- Native planning rejects approximate and over-capacity routes instead of returning a partial path. Grouped sphere checks run in full robot joint order. Managed RRT-Connect verifies that fixed-base shortcuts respect TCP constraints. (#82)
+
+### Performance
+
+- Reduced temporary allocations in managed triangle overlap, rigid transforms, and sphere–mesh and sphere–box checks. (#63–#66)
+- Reused forward-kinematics scratch space for imported-mesh collision checks, scanned triangles directly for single-sphere contacts, and improved nearest-neighbour scans on larger six-axis RRT trees. (#74, #76, #77)
+
+### Test coverage and documentation
+
+- Added a robot test matrix and regressions for every bundled preset. (#70)
+- Documented AI assistance and what maintainers verify. Motus remains a planning, preview and export tool, not a live robot controller. (#60)
+
 ## [2.3.0] - 2026-11-25
 
 ### Binary compatibility
