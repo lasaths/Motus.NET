@@ -24,9 +24,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install cmake (macOS)
+      - name: Ensure cmake is available (macOS)
         if: matrix.os == 'macos-latest'
-        run: brew install cmake
+        run: command -v cmake || brew install cmake
 
       - name: Install native deps (Linux full)
         if: matrix.full
@@ -47,6 +47,7 @@ jobs:
         with:
           name: motus-native-${{ matrix.rid }}
           path: src/Motus.Native/runtimes/${{ matrix.rid }}/native/
+          if-no-files-found: error
 
   release:
     needs: build-native
@@ -100,10 +101,19 @@ jobs:
         working-directory: tools/urdf-viewer
 
       - name: Test
+        env:
+          MOTUS_NATIVE_STUB: "1"
         run: dotnet test Motus.NET.slnx -c Release --no-build --verbosity normal
 
       - name: Pack
         run: dotnet pack Motus.NET.slnx -c Release --no-build -p:Version=${{ steps.version.outputs.version }} -o artifacts
+
+      - name: Verify packaged native libraries
+        run: |
+          package="artifacts/Motus.Native.${{ steps.version.outputs.version }}.nupkg"
+          for lib in win-x64/native/motus_native.dll osx-arm64/native/libmotus_native.dylib linux-x64/native/libmotus_native.so; do
+            unzip -t "$package" "runtimes/$lib"
+          done
 
       - name: Extract release notes
         id: notes

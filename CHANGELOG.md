@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.0]
+
+Structural analysis remains experimental and opt-in. Deformed member capsules provide sampled screening only. Published native libraries are stubs with managed fallbacks.
+
 ### Added
 
 - Experimental deformation-aware structure query (ADR 0003), off by default. `PreparedFrame` is a linear elastic 3D Euler–Bernoulli frame with per-member sections, a configurable gravity vector, supports for each DOF, consistent self-weight, reactions and a deformed member frame at any member parameter. It factorises the stiffness once and reuses the factor for each new load case. `StructureMountedRobot.Evaluate` applies the robot gravity force and centre-of-mass moment at one rigid attachment and returns the deformed attachment frame, the robot base and the link frames. Masses come from the user; a link without a mass gives a diagnostic.
@@ -26,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `BambooFrameStability.Check` with `ElementsPerMember = 1` now applies the robot load at the member end nodes. Before, the robot load case was dropped without a message.
+- Preserved the three-argument `KinematicLink` constructor used by consumers compiled against 2.4.0. URDF editing retains the inertial origin, orientation and inertia tensor.
+- Structural checks reject invalid inputs and report missing link masses. Supply explicit zero masses for massless links. Incomplete mass data blocks acceptance by default.
+- Staged members now start at displaced joints. Displacement limits include bounds on motion inside elements.
 
 ## [2.4.0] - 2026-12-14
 

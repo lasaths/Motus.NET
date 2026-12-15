@@ -41,6 +41,8 @@ jobs:
         working-directory: tools/urdf-viewer
 
       - name: Test
+        env:
+          MOTUS_NATIVE_STUB: "1"
         run: dotnet test Motus.NET.slnx -c Release --no-build --verbosity normal
 
   native-integration:
