@@ -64,7 +64,7 @@ public sealed record StructureMountedRobotResult(
 /// The wrench acts at the exact member parameter (energy-consistent mapping). Linear theory: the load acts on the
 /// reference geometry; the deformed frame moves the robot only through the moment arm.
 /// </summary>
-public static class StructureMountedRobot
+public static partial class StructureMountedRobot
 {
     public static StructureMountedRobotResult Evaluate(PreparedFrame frame, TreeForwardKinematics fk, IReadOnlyList<LinkMass> masses,
         IReadOnlyList<double> q, RobotAttachment attachment, CouplingOptions? options = null)
@@ -80,21 +80,7 @@ public static class StructureMountedRobot
             throw new ArgumentException("MountInMember must be a finite 4×4 (16 values)", nameof(attachment));
 
         var tree = fk.Tree;
-        var diagnostics = new List<string>();
-        var links = new List<(int Index, double M, double X, double Y, double Z)>();
-        var withMass = new HashSet<int>();
-        foreach (var lm in masses)
-        {
-            if (!(lm.MassKg >= 0) || !double.IsFinite(lm.MassKg)) throw new ArgumentOutOfRangeException(nameof(masses), $"link '{lm.Link}': mass must be non-negative and finite");
-            if (!double.IsFinite(lm.ComX) || !double.IsFinite(lm.ComY) || !double.IsFinite(lm.ComZ)) throw new ArgumentOutOfRangeException(nameof(masses), $"link '{lm.Link}': centre of mass is not finite");
-            var i = tree.IndexOfLink(lm.Link);
-            links.Add((i, lm.MassKg, lm.ComX, lm.ComY, lm.ComZ));
-            withMass.Add(i);
-        }
-        var missing = tree.Links.Where((_, i) => !withMass.Contains(i)).Select(l => l.Name).ToList();
-        if (missing.Count > 0) diagnostics.Add($"incomplete physical data: no mass for link(s) {string.Join(", ", missing)}; they count as massless");
-        var total = links.Sum(l => l.M);
-        if (total == 0) diagnostics.Add("robot mass is zero: no robot load");
+        var (links, total, diagnostics) = MassList(tree, masses);
 
         var nothing = new StructureMountedRobotResult(frame.Status, 0, total, default, default, default, null, null, null, null, false, diagnostics);
         if (frame.Status != FrameStatus.Success) { diagnostics.Add(frame.Note); return nothing; }
@@ -138,6 +124,36 @@ public static class StructureMountedRobot
         }
 
         var linkFrames = mats.Select(m => Transforms.Multiply(robotBase, m)).ToArray();
+        var ok = CheckLimits(solution, o, diagnostics);
+        var status = converged ? FrameStatus.Success : FrameStatus.NonConvergence;
+        if (!converged) diagnostics.Add($"coupling did not converge in {o.MaxIterations} iteration(s)");
+        return new StructureMountedRobotResult(status, it, total, com, force, moment, solution, at, robotBase, linkFrames,
+            ok && converged, diagnostics);
+    }
+
+    static (List<(int Index, double M, double X, double Y, double Z)> Links, double Total, List<string> Diagnostics) MassList(KinematicTree tree, IReadOnlyList<LinkMass> masses)
+    {
+        ArgumentNullException.ThrowIfNull(masses);
+        var diagnostics = new List<string>();
+        var links = new List<(int Index, double M, double X, double Y, double Z)>();
+        var withMass = new HashSet<int>();
+        foreach (var lm in masses)
+        {
+            if (!(lm.MassKg >= 0) || !double.IsFinite(lm.MassKg)) throw new ArgumentOutOfRangeException(nameof(masses), $"link '{lm.Link}': mass must be non-negative and finite");
+            if (!double.IsFinite(lm.ComX) || !double.IsFinite(lm.ComY) || !double.IsFinite(lm.ComZ)) throw new ArgumentOutOfRangeException(nameof(masses), $"link '{lm.Link}': centre of mass is not finite");
+            var i = tree.IndexOfLink(lm.Link);
+            links.Add((i, lm.MassKg, lm.ComX, lm.ComY, lm.ComZ));
+            withMass.Add(i);
+        }
+        var missing = tree.Links.Where((_, i) => !withMass.Contains(i)).Select(l => l.Name).ToList();
+        if (missing.Count > 0) diagnostics.Add($"incomplete physical data: no mass for link(s) {string.Join(", ", missing)}; they count as massless");
+        var total = links.Sum(l => l.M);
+        if (total == 0) diagnostics.Add("robot mass is zero: no robot load");
+        return (links, total, diagnostics);
+    }
+
+    static bool CheckLimits(FrameSolution solution, CouplingOptions o, List<string> diagnostics)
+    {
         var ok = true;
         if (o.MaxTranslationM is { } maxT && solution.MaxTranslationM > maxT)
         {
@@ -149,9 +165,6 @@ public static class StructureMountedRobot
             ok = false;
             diagnostics.Add($"rotation {solution.MaxRotationRad:E3} rad over the limit {maxR:E3} rad");
         }
-        var status = converged ? FrameStatus.Success : FrameStatus.NonConvergence;
-        if (!converged) diagnostics.Add($"coupling did not converge in {o.MaxIterations} iteration(s)");
-        return new StructureMountedRobotResult(status, it, total, com, force, moment, solution, at, robotBase, linkFrames,
-            ok && converged, diagnostics);
+        return ok;
     }
 }

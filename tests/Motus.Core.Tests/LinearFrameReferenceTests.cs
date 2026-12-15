@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Motus.Construction.Structures;
+using Motus.Geometry;
 using Xunit.Abstractions;
 
 namespace Motus.Core.Tests;
@@ -44,24 +45,51 @@ public class LinearFrameReferenceTests
                 c.GetProperty("nodes").EnumerateArray().Select(n => new FrameNode(Str(n, 0), Num(n, 1), Num(n, 2), Num(n, 3))).ToList(),
                 c.GetProperty("members").EnumerateArray().Select(m => new FrameMember(Str(m, 0), Str(m, 1), Str(m, 2), section)).ToList(),
                 c.GetProperty("supports").EnumerateArray().Select(n => new FrameSupport(n.GetString()!)).ToList(),
-                (g[0], g[1], g[2]), 8);
+                (g[0], g[1], g[2]), 10);   // 10 elements: grips at t = 0.3 and 0.7 fall on element nodes
             var loads = c.GetProperty("wrenches").EnumerateArray()
                 .Select(w => new MemberWrench(Str(w, 0), Num(w, 1), Num(w, 2), Num(w, 3), Num(w, 4), Num(w, 5), Num(w, 6), Num(w, 7))).ToList();
-            var sol = PreparedFrame.Prepare(model).Solve(loads);
+            var frame = PreparedFrame.Prepare(model);
+            FrameSolution sol;
+            var gripPoints = new List<(string Member, double T)>();
+            var rel = 1e-6;
+            if (c.TryGetProperty("robot", out var robot))
+            {
+                // Rigid robot body on rigid grips; PyNite models it as a star of members 1e6 times stiffer.
+                rel = 1e-4;
+                gripPoints = robot.GetProperty("grips").EnumerateArray().Select(gp => (Str(gp, 0), Num(gp, 1))).ToList();
+                var refs = gripPoints.Select(gp => frame.EvaluateMember(frame.SelfWeight!, gp.Member, gp.T).ReferenceFrame).ToList();
+                var inv0 = Transforms.Inverse(refs[0]);
+                var com = robot.GetProperty("com").EnumerateArray().Select(e => e.GetDouble()).ToArray();
+                Transforms.TransformPointInto(inv0, com[0], com[1], com[2], out var lx, out var ly, out var lz);
+                var tree = new KinematicTree("body", new[] { new KinematicLink("body") }, Array.Empty<KinematicJoint>(), 0, Array.Empty<int>());
+                var grips = refs.Select((rf, i) => new RobotGrip(gripPoints[i].Member, gripPoints[i].T, "body", Transforms.Multiply(inv0, rf))).ToList();
+                var res = StructureMountedRobot.EvaluateGrips(frame, new TreeForwardKinematics(tree),
+                    new[] { new LinkMass("body", robot.GetProperty("massKg").GetDouble(), lx, ly, lz) }, Array.Empty<double>(), grips,
+                    new CouplingOptions { MaxIterations = 1 });
+                // One iteration: PyNite applies the weight on the undeformed geometry (linear analysis).
+                sol = frame.Solve(loads.Concat(res.GripLoads.Select(l => new MemberWrench(l.MemberId, l.T, l.Force.X, l.Force.Y, l.Force.Z, l.Moment.X, l.Moment.Y, l.Moment.Z))).ToList());
+            }
+            else sol = frame.Solve(loads);
             foreach (var row in reference.Where(r => r[0] == id))
             {
                 var expected = row.Skip(3).Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray();
                 double[] actual;
-                if (row[2] == "disp") { var n = sol.Node(row[1]); actual = new[] { n.X, n.Y, n.Z, n.Rx, n.Ry, n.Rz }; }
+                if (row[2] == "disp" && row[1].StartsWith('G') && gripPoints.Count > 0)
+                {
+                    var p = frame.EvaluateMember(sol, gripPoints[int.Parse(row[1][1..])].Member, gripPoints[int.Parse(row[1][1..])].T);
+                    actual = new[] { p.Displacement.X, p.Displacement.Y, p.Displacement.Z, p.Rotation.X, p.Rotation.Y, p.Rotation.Z };
+                }
+                else if (row[2] == "disp") { var n = sol.Node(row[1]); actual = new[] { n.X, n.Y, n.Z, n.Rx, n.Ry, n.Rz }; }
                 else actual = sol.Reactions[row[1]];
-                // Tolerance: 1e-6 of the largest translation (or force) and of the largest rotation (or moment) in the row.
+                // Tolerance: rel (1e-6, or 1e-4 for the stiff-member robot model) of the largest translation (or force)
+                // and of the largest rotation (or moment) in the row.
                 var scaleT = expected.Take(3).Max(Math.Abs);
                 var scaleR = expected.Skip(3).Max(Math.Abs);
                 var worst = 0.0;
                 for (var i = 0; i < 6; i++)
                 {
                     worst = Math.Max(worst, Math.Abs(expected[i] - actual[i]) / (i < 3 ? scaleT : scaleR));
-                    var tol = 1e-6 * (i < 3 ? scaleT : scaleR);
+                    var tol = rel * (i < 3 ? scaleT : scaleR);
                     Assert.True(Math.Abs(expected[i] - actual[i]) <= tol,
                         $"{id} {row[1]} {row[2]}[{i}]: PyNite {expected[i]:E9}, Motus {actual[i]:E9}");
                 }
@@ -69,6 +97,6 @@ public class LinearFrameReferenceTests
                 compared++;
             }
         }
-        Assert.Equal(9, compared);
+        Assert.Equal(reference.Count, compared);
     }
 }

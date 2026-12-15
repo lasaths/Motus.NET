@@ -117,4 +117,40 @@ internal static class FrameKernel
         for (var i = n - 1; i >= 0; i--) { var v = y[i]; for (var k = i + 1; k < n; k++) v -= l[k, i] * x[k]; x[i] = v / l[i, i]; }
         return x;
     }
+
+    /// <summary>Dense Gaussian elimination with partial pivoting; null when a pivot is below 1e-12 of its row scale (singular).</summary>
+    internal static double[]? SolveDense(double[,] a, double[] b)
+    {
+        var n = b.Length;
+        var m = (double[,])a.Clone();
+        var x = (double[])b.Clone();
+        var scale = new double[n];
+        for (var i = 0; i < n; i++) for (var j = 0; j < n; j++) scale[i] = Math.Max(scale[i], Math.Abs(m[i, j]));
+        for (var c = 0; c < n; c++)
+        {
+            var p = c;
+            for (var r = c + 1; r < n; r++) if (Math.Abs(m[r, c]) > Math.Abs(m[p, c])) p = r;
+            if (!(Math.Abs(m[p, c]) > 1e-12 * scale[p])) return null;
+            if (p != c)
+            {
+                for (var j = 0; j < n; j++) (m[c, j], m[p, j]) = (m[p, j], m[c, j]);
+                (x[c], x[p]) = (x[p], x[c]);
+                (scale[c], scale[p]) = (scale[p], scale[c]);
+            }
+            for (var r = c + 1; r < n; r++)
+            {
+                var f = m[r, c] / m[c, c];
+                if (f == 0) continue;
+                for (var j = c; j < n; j++) m[r, j] -= f * m[c, j];
+                x[r] -= f * x[c];
+            }
+        }
+        for (var r = n - 1; r >= 0; r--)
+        {
+            var v = x[r];
+            for (var j = r + 1; j < n; j++) v -= m[r, j] * x[j];
+            x[r] = v / m[r, r];
+        }
+        return x;
+    }
 }

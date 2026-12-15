@@ -19,6 +19,8 @@ public enum FrameStatus
     Mechanism,
     /// <summary>A coupled iteration did not reach its tolerances in the iteration limit.</summary>
     NonConvergence,
+    /// <summary>Robot forward kinematics and the structure do not close the loop between grips.</summary>
+    IncompatibleAttachment,
 }
 
 /// <summary>Structural node (metres, in the model's global axes).</summary>
