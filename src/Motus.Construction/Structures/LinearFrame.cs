@@ -367,6 +367,9 @@ public sealed partial class PreparedFrame
     /// </summary>
     internal PreparedFrame WithLockedIn(FrameSolution state) => new(this, state);
 
+    /// <summary>Identity of the stiffness factor. Locked-in views of one frame share it.</summary>
+    internal object FactorKey => (object?)factor ?? this;
+
     /// <summary>Assemble and factorise <paramref name="model"/>. Invalid input throws; a mechanism gives <see cref="FrameStatus.Mechanism"/>.</summary>
     public static PreparedFrame Prepare(FrameModel model) => new(model);
 

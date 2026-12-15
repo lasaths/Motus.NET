@@ -148,6 +148,40 @@ public class MultiGripTests
         Assert.Equal(0, weight * x + r.GripLoads[1].Force.Z - r.GripLoads.Sum(g => g.Moment.Y), 9);
     }
 
+    [Fact]
+    public void GripCompliance_IsReusedForTheSameGrips_AndGivesTheSameResult()
+    {
+        var frame = PreparedFrame.Prepare(Cantilevers(Tube, (0, 0, 1, 0), (0, 0.4, 1, 0.4), (0.3, 0.2, 1.3, 0.2)));
+        var masses = new[] { new LinkMass("body", 5.0, 0.1, 0.15, 0.05) };
+        var grips = new[]
+        {
+            new RobotGrip("C0", 1, "body", Transforms.Identity(), GripStiffness.Pin),
+            new RobotGrip("C1", 1, "body", At(0, 0.4, 0), GripStiffness.Pin),
+            new RobotGrip("C2", 1, "body", At(0.3, 0.2, 0), GripStiffness.Pin),
+        };
+        var first = StructureMountedRobot.EvaluateGrips(frame, Body(), masses, Array.Empty<double>(), grips);
+        Assert.Equal(1, StructureMountedRobot.CachedGripSets(frame));
+        var heavier = StructureMountedRobot.EvaluateGrips(frame, Body(), new[] { new LinkMass("body", 9.0, 0.1, 0.15, 0.05) }, Array.Empty<double>(), grips);
+        var again = StructureMountedRobot.EvaluateGrips(frame, Body(), masses, Array.Empty<double>(), grips.Select(g => g with { }).ToArray());
+        Assert.Equal(1, StructureMountedRobot.CachedGripSets(frame));
+        Assert.Equal(FrameStatus.Success, again.Status);
+        for (var i = 0; i < grips.Length; i++)
+        {
+            Assert.Equal(first.GripLoads[i].Force, again.GripLoads[i].Force);
+            Assert.Equal(first.GripLoads[i].Moment, again.GripLoads[i].Moment);
+        }
+        Assert.Equal(9.0 / 5.0, heavier.GripLoads.Sum(g => g.Force.Z) / first.GripLoads.Sum(g => g.Force.Z), 9);
+
+        // Another grip point or another frame computes a new compliance.
+        StructureMountedRobot.EvaluateGrips(frame, Body(), masses, Array.Empty<double>(),
+            grips.Select(g => g with { T = 0.5 }).ToArray(), compatibilityTolM: 1);
+        Assert.Equal(2, StructureMountedRobot.CachedGripSets(frame));
+        var other = PreparedFrame.Prepare(Cantilevers(Tube, (0, 0, 1, 0), (0, 0.4, 1, 0.4), (0.3, 0.2, 1.3, 0.2)));
+        var fresh = StructureMountedRobot.EvaluateGrips(other, Body(), masses, Array.Empty<double>(), grips);
+        Assert.Equal(1, StructureMountedRobot.CachedGripSets(other));
+        Assert.Equal(first.GripLoads[0].Force, fresh.GripLoads[0].Force);
+    }
+
     static double[] Solve3(double[,] a, double[] b)
     {
         double D(double[,] m) => m[0, 0] * (m[1, 1] * m[2, 2] - m[1, 2] * m[2, 1]) - m[0, 1] * (m[1, 0] * m[2, 2] - m[1, 2] * m[2, 0]) + m[0, 2] * (m[1, 0] * m[2, 1] - m[1, 1] * m[2, 0]);

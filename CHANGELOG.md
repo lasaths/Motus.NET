@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- `StructureMountedRobot.EvaluateGrips` caches the grip compliance (6n unit solves for n grips) for each stiffness factor and grip set. Repeated queries with the same grips, for example along a path or in a planner, now solve it once. Stage views of a `StagedFrame` share the cache. Results do not change. (ADR 0004, open item)
+
 ## [2.5.0] - 2026-12-16
 
 Structural analysis remains experimental and opt-in. Deformed member capsules provide sampled screening only. Published native libraries are stubs with managed fallbacks.

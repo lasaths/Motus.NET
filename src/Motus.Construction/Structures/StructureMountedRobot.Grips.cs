@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using Motus.Geometry;
 
 namespace Motus.Construction.Structures;
@@ -98,20 +101,8 @@ public static partial class StructureMountedRobot
                     $"grip {i} on '{grips[i].MemberId}' is {dp * 1000:F2} mm / {angle:F3} rad from its member point; FK and structure do not close the loop");
         }
 
-        // Grip compliance C (6n × 6n, global) from unit wrenches on the prepared factor.
-        var C = new double[6 * n, 6 * n];
-        for (var j = 0; j < n; j++)
-            for (var k = 0; k < 6; k++)
-            {
-                var e = new double[6]; e[k] = 1;
-                var s = frame.Solve(new[] { new MemberWrench(grips[j].MemberId, grips[j].T, e[0], e[1], e[2], e[3], e[4], e[5]) }, includeSelfWeight: false);
-                for (var i = 0; i < n; i++)
-                {
-                    var p = frame.EvaluateMember(s, grips[i].MemberId, grips[i].T);
-                    var col = new[] { p.Displacement.X, p.Displacement.Y, p.Displacement.Z, p.Rotation.X, p.Rotation.Y, p.Rotation.Z };
-                    for (var r = 0; r < 6; r++) C[6 * i + r, 6 * j + k] = col[r];
-                }
-            }
+        // Grip compliance C (6n × 6n, global) from unit wrenches on the prepared factor. Cached for each grip set.
+        var C = GripCompliance(frame, grips);
 
         // Local grip frames (rotation part of the reference member frame).
         var R = refPts.Select(p => new[,] { { p.ReferenceFrame[0], p.ReferenceFrame[1], p.ReferenceFrame[2] }, { p.ReferenceFrame[4], p.ReferenceFrame[5], p.ReferenceFrame[6] }, { p.ReferenceFrame[8], p.ReferenceFrame[9], p.ReferenceFrame[10] } }).ToArray();
@@ -219,6 +210,39 @@ public static partial class StructureMountedRobot
         if (!converged) diagnostics.Add($"coupling did not converge in {o.MaxIterations} iteration(s)");
         return new MultiGripResult(converged ? FrameStatus.Success : FrameStatus.NonConvergence, it, total, com, loads, final, points,
             robotBase, linkFrames, ok && converged, diagnostics);
+    }
+
+    static readonly ConditionalWeakTable<object, ConcurrentDictionary<string, double[,]>> ComplianceCache = new();
+    const int MaxCachedGripSets = 64;
+    /// <summary>Number of cached grip sets for the factor of <paramref name="frame"/>. For tests.</summary>
+    internal static int CachedGripSets(PreparedFrame frame) =>
+        ComplianceCache.TryGetValue(frame.FactorKey, out var sets) ? sets.Count : 0;
+
+    /// <summary>
+    /// C = B K⁻¹ Bᵀ for the grip points. It depends only on the stiffness factor and the grip member points, not on the
+    /// joint values, the masses or a locked-in stage state. Views that share a factor share the cache entry. Read only.
+    /// </summary>
+    static double[,] GripCompliance(PreparedFrame frame, IReadOnlyList<RobotGrip> grips)
+    {
+        var key = string.Join("", grips.Select(g => g.MemberId + "" + g.T.ToString("R", CultureInfo.InvariantCulture)));
+        var sets = ComplianceCache.GetValue(frame.FactorKey, _ => new ConcurrentDictionary<string, double[,]>(StringComparer.Ordinal));
+        if (sets.TryGetValue(key, out var cached)) return cached;
+        var n = grips.Count;
+        var C = new double[6 * n, 6 * n];
+        for (var j = 0; j < n; j++)
+            for (var k = 0; k < 6; k++)
+            {
+                var e = new double[6]; e[k] = 1;
+                var s = frame.Solve(new[] { new MemberWrench(grips[j].MemberId, grips[j].T, e[0], e[1], e[2], e[3], e[4], e[5]) }, includeSelfWeight: false);
+                for (var i = 0; i < n; i++)
+                {
+                    var p = frame.EvaluateMember(s, grips[i].MemberId, grips[i].T);
+                    var col = new[] { p.Displacement.X, p.Displacement.Y, p.Displacement.Z, p.Rotation.X, p.Rotation.Y, p.Rotation.Z };
+                    for (var r = 0; r < 6; r++) C[6 * i + r, 6 * j + k] = col[r];
+                }
+            }
+        if (sets.Count < MaxCachedGripSets) sets.TryAdd(key, C);
+        return C;
     }
 
     /// <summary>Small rigid motion x = (t, θ) applied to a pose about its own origin.</summary>
