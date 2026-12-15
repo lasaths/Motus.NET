@@ -6,11 +6,11 @@ This guide tells you how to make a video, a still, and a storyboard from real Mo
 
 1. Use Three.js. Do not use matplotlib.
 2. Use data from real solver or planner output only. Write that output to a JSON file first (a plan, a frames file, or a scene file). Do not type values by hand.
-3. Keep the kinematics, poses and lock states exactly as in the JSON. Do not re-orient the world frame. The world frame is +Z up.
+3. Keep the kinematics and poses exactly as in the JSON. Do not re-orient the world frame. The world frame is +Z up.
 4. Use the Dark studio look. Do not change it per video.
 5. Render and check stills before you render the full video.
 6. Keep one viewer. The MP4 is a recording of the viewer that you can scrub in a browser. A change to the viewer must not change the pixels of an export. For the studio tool, `--timeline off` must stay pixel-identical.
-7. Read part names, group labels and jaw labels from the scene file. Do not write a project name into a studio file.
+7. Read part names and labels from the scene file. Do not write a project name into a studio file.
 
 ## The look
 
@@ -18,10 +18,8 @@ This guide tells you how to make a video, a still, and a storyboard from real Mo
 | --- | --- |
 | Background | Dark `#111214` |
 | Side panes (Annotated) | `#15171A` with 1 px lines `#282B31` |
-| Locked grippers and accents | Matte Signal Vermilion `#E64A19` |
-| Open grippers | Matte graphite |
-| Bamboo and timber | Low-sheen matte (high roughness, no metal) |
-| Fixed host posts | Vertical, base on the ground at z = 0 |
+| Accent (the state that is now active or locked) | Matte Signal Vermilion `#E64A19` |
+| Materials | Matte (high roughness, no metal) |
 
 Do not use yellow. Keep the text short.
 
@@ -37,7 +35,7 @@ Video format for all videos: 1920 x 1080 pixels, 30 fps, H.264, `yuv420p`.
 
 ## Timeline styles
 
-The Warren truss renderer (`tools/studio/`) draws a task timeline under the hero view. You choose the style with `--timeline`:
+The task-plan studio renderer (`tools/studio/`) draws a task timeline under the hero view. You choose the style with `--timeline`:
 
 - `simple` (style A): a 2 px hairline. The active task is vermilion.
 - `detailed` (style C): a segmented bar. One segment is one task.
@@ -61,7 +59,7 @@ The deformation renderer (`tools/video/deformation/`) has no task timeline. It h
 
 | Pipeline | Use it for | Folder |
 | --- | --- | --- |
-| Warren truss studio | Task plans (pick, place, walk) | `tools/studio/` |
+| Task-plan studio | Task plans (pick, place, walk) | `tools/studio/` |
 | Deformation video | Structure load and deflection with a robot on it | `tools/video/deformation/` |
 
 The rest of this guide describes the deformation pipeline. It has four steps: harness, stills, videos, and storyboard.
