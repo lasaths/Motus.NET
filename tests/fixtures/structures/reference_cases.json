@@ -1,0 +1,189 @@
+{
+  "note": "Test-only reference cases for LinearFrameReferenceTests. Units: m, kg, N, Pa, rad. Section: circular tube.",
+  "section": {
+    "youngPa": 12000000000,
+    "shearPa": 4615384615.384615,
+    "densityKgM3": 700,
+    "outerRadiusM": 0.03,
+    "wallM": 0.005
+  },
+  "gravity": [
+    0,
+    0,
+    -9.81
+  ],
+  "cases": [
+    {
+      "id": "cantilever",
+      "nodes": [
+        [
+          "A",
+          0,
+          0,
+          0
+        ],
+        [
+          "B",
+          2,
+          0,
+          0
+        ]
+      ],
+      "members": [
+        [
+          "AB",
+          "A",
+          "B"
+        ]
+      ],
+      "supports": [
+        "A"
+      ],
+      "wrenches": [
+        [
+          "AB",
+          0.37,
+          10,
+          -30,
+          -120,
+          5,
+          8,
+          -3
+        ]
+      ],
+      "outputs": [
+        "B"
+      ]
+    },
+    {
+      "id": "lframe",
+      "nodes": [
+        [
+          "A",
+          0,
+          0,
+          0
+        ],
+        [
+          "B",
+          0,
+          0,
+          1.5
+        ],
+        [
+          "C",
+          1.2,
+          0.8,
+          1.5
+        ]
+      ],
+      "members": [
+        [
+          "AB",
+          "A",
+          "B"
+        ],
+        [
+          "BC",
+          "B",
+          "C"
+        ]
+      ],
+      "supports": [
+        "A"
+      ],
+      "wrenches": [
+        [
+          "BC",
+          0.6,
+          0,
+          0,
+          -150,
+          12,
+          -20,
+          6
+        ],
+        [
+          "AB",
+          0.25,
+          40,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      ],
+      "outputs": [
+        "B",
+        "C"
+      ]
+    },
+    {
+      "id": "portal",
+      "nodes": [
+        [
+          "A",
+          0,
+          0,
+          0
+        ],
+        [
+          "B",
+          0,
+          0,
+          1.2
+        ],
+        [
+          "C",
+          1.6,
+          0,
+          1.2
+        ],
+        [
+          "D",
+          1.6,
+          0,
+          0
+        ]
+      ],
+      "members": [
+        [
+          "AB",
+          "A",
+          "B"
+        ],
+        [
+          "BC",
+          "B",
+          "C"
+        ],
+        [
+          "CD",
+          "C",
+          "D"
+        ]
+      ],
+      "supports": [
+        "A",
+        "D"
+      ],
+      "wrenches": [
+        [
+          "BC",
+          0.3,
+          0,
+          25,
+          -200,
+          0,
+          15,
+          0
+        ]
+      ],
+      "outputs": [
+        "B",
+        "C"
+      ]
+    }
+  ]
+}
