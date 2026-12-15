@@ -1,0 +1,50 @@
+using Motus.Construction.Structures;
+
+namespace Motus.Core.Tests;
+
+/// <summary>Linear buckling estimate against Euler loads.</summary>
+public class FrameBucklingTests
+{
+    const double L = 3.0, P = 100;
+    static readonly FrameSection Sec = FrameSection.Tube(12e9, 12e9 / 2.6, 0, 0.03, 0.005);
+
+    static (PreparedFrame Frame, FrameSolution Solution) Column(FrameEndConnection? ends, double fz)
+    {
+        var model = new FrameModel(new[] { new FrameNode("A", 0, 0, 0), new FrameNode("B", 0, 0, L) },
+            new[] { new FrameMember("AB", "A", "B", Sec, ends, ends) },
+            ends is null ? new[] { new FrameSupport("A") } : new[] { new FrameSupport("A"), new FrameSupport("B", FrameDofs.All & ~FrameDofs.Uz) },
+            (0, 0, -9.81), 8);
+        var f = PreparedFrame.Prepare(model);
+        Assert.Equal(FrameStatus.Success, f.Status);
+        return (f, f.Solve(new[] { new MemberWrench("AB", 1, 0, 0, fz) }));
+    }
+
+    [Fact]
+    public void Cantilever_Column_GivesTheEulerLoad()
+    {
+        var (f, s) = Column(null, -P);
+        var b = f.LinearBuckling(s);
+        Assert.True(b.Converged);
+        var euler = Math.PI * Math.PI * Sec.EIy / (4 * L * L);
+        Assert.True(Math.Abs(b.LoadFactor * P - euler) < 1e-5 * euler, $"{b.LoadFactor * P} vs {euler}");
+        Assert.Equal(1.0, b.Mode!.Max(Math.Abs), 12);
+    }
+
+    [Fact]
+    public void PinnedEnds_GiveTheEulerLoad_ThroughTheCondensedElements()
+    {
+        var (f, s) = Column(FrameEndConnection.Pinned, -P);
+        var b = f.LinearBuckling(s);
+        Assert.True(b.Converged);
+        var euler = Math.PI * Math.PI * Sec.EIy / (L * L);
+        // 8 elements; the released ends condense K_G with the elastic map, so the tolerance is wider.
+        Assert.True(Math.Abs(b.LoadFactor * P - euler) < 1e-4 * euler, $"{b.LoadFactor * P} vs {euler}");
+    }
+
+    [Fact]
+    public void Tension_HasNoBucklingLoad()
+    {
+        var (f, s) = Column(null, P);
+        Assert.True(double.IsPositiveInfinity(f.LinearBuckling(s).LoadFactor));
+    }
+}

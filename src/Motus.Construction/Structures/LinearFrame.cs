@@ -208,7 +208,7 @@ public sealed class FrameSolution
 /// (releases and springs) are statically condensed into the end elements. Support springs add to the diagonal.
 /// Small displacements and rotations, no shear deformation, no buckling.
 /// </summary>
-public sealed class PreparedFrame
+public sealed partial class PreparedFrame
 {
     sealed class Elem
     {
@@ -731,10 +731,22 @@ public sealed class PreparedFrame
 
     static double SectionStress(Elem e, FrameSolution s, int ei, double x, bool includeAtX)
     {
-        // Free body [0, x]: end force at 0, loads inside, uniform load; section action = −(sum).
+        var (n, my, mz) = SectionForces(e, s, ei, x, includeAtX);
+        var sec = e.Section;
+        double sigma = 0;
+        if (sec.AreaM2 > 0) sigma += Math.Abs(n) / sec.AreaM2;
+        if (sec.Wy > 0) sigma += Math.Abs(my) / sec.Wy;
+        if (sec.Wz > 0) sigma += Math.Abs(mz) / sec.Wz;
+        return sigma;
+    }
+
+    /// <summary>Axial force N (tension positive) and bending moments at x of element <paramref name="ei"/>, local axes.</summary>
+    static (double N, double My, double Mz) SectionForces(Elem e, FrameSolution s, int ei, double x, bool includeAtX)
+    {
+        // Free body [0, x]: end force at 0, loads inside, uniform load; the section action is −(sum).
         var p = s.EndF[ei];
         double fx = p[0], fy = p[1], fz = p[2];
-        double mx = p[3], my = p[4] + x * p[2], mz = p[5] - x * p[1]; // moment of the end force about the section: r = (−x, 0, 0)
+        double my = p[4] + x * p[2], mz = p[5] - x * p[1]; // moment of the end force about the section: r = (−x, 0, 0)
         if (s.Points[ei] is { } pts)
             foreach (var (xi, f, m) in pts)
             {
@@ -743,7 +755,7 @@ public sealed class PreparedFrame
                 {
                     var d = a - x;
                     fx += f[0]; fy += f[1]; fz += f[2];
-                    mx += m[0]; my += m[1] - d * f[2]; mz += m[2] + d * f[1];
+                    my += m[1] - d * f[2]; mz += m[2] + d * f[1];
                 }
             }
         if (s.Q[ei] is { } q)
@@ -752,13 +764,11 @@ public sealed class PreparedFrame
             var d = -x / 2;
             my += -d * q[2] * x; mz += d * q[1] * x;
         }
-        var sec = e.Section;
-        double sigma = 0;
-        if (sec.AreaM2 > 0) sigma += Math.Abs(fx) / sec.AreaM2;
-        if (sec.Wy > 0) sigma += Math.Abs(my) / sec.Wy;
-        if (sec.Wz > 0) sigma += Math.Abs(mz) / sec.Wz;
-        return sigma;
+        return (-fx, -my, -mz);
     }
+
+    /// <summary>Axial force at the element mid-point (tension positive).</summary>
+    static double MidAxialForce(Elem e, FrameSolution s, int ei) => SectionForces(e, s, ei, e.L / 2, false).N;
 
     /// <summary>
     /// Element interpolation at ξ: rows of <c>n</c> give local u, v, w; rows of <c>dn</c> give θx, θy (= −w′), θz (= v′),
