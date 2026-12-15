@@ -7,9 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.5.0]
+## [2.5.0] - 2026-12-16
 
 Structural analysis remains experimental and opt-in. Deformed member capsules provide sampled screening only. Published native libraries are stubs with managed fallbacks.
+
+### Behaviour changes
+
+- Default planning does not change from 2.4.0. The structural checks apply only when you add `StructuralFeasibilityChecker` or call `StructureTrajectoryValidator`.
+- When you use the structural checks, a link without a mass value blocks acceptance. Give an explicit zero mass for a massless link.
+- If you upgrade from 2.3.0 or earlier: the 2.4.0 planning rules stay in force. Planners return no path when a result is approximate, partial or not validated. Code that used a partial path must handle a failed result.
 
 ### Added
 
@@ -33,6 +39,7 @@ Structural analysis remains experimental and opt-in. Deformed member capsules pr
 - Preserved the three-argument `KinematicLink` constructor used by consumers compiled against 2.4.0. URDF editing retains the inertial origin, orientation and inertia tensor.
 - Structural checks reject invalid inputs and report missing link masses. Supply explicit zero masses for massless links. Incomplete mass data blocks acceptance by default.
 - Staged members now start at displaced joints. Displacement limits include bounds on motion inside elements.
+- Native library start-up: concurrent callers now wait until the preload completes. Before, a caller could see the native library as missing during the first load.
 
 ## [2.4.0] - 2026-12-14
 
