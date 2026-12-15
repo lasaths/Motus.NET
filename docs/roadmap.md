@@ -201,8 +201,8 @@ Opt-in steps on the bamboo build search; the defaults keep the shipped Warren pl
 - [x] 3x3 gridshell dome example: 24/24 with one stock spot for each cane, fresh replay and 2 mm scan clean (`MOTUS_DOME_BUILD=1`; seed 11, Linux x64 only)
 - [x] Architecture deepening (no behaviour change): one move runner for search and replay, one planner cell state, frontier ranking out of the search loop, one clamp-site grid
 
-- [ ] Deformation-aware assembly (ADR 0003, opt-in): linear frame with reactions and deformed frames, robot gravity wrench at one rigid attachment, prepared factor reused for each robot state, PyNite reference test (first slice on `feat/deformation-aware-assembly`)
-  - Next: trajectory post-validation with the deformed base; connection springs and releases; URDF `<inertial>` import; dual attachments
+- [ ] Deformation-aware assembly (ADR 0003 and ADR 0004, opt-in, core only, on `feat/deformation-aware-assembly`): linear frame with reactions and deformed frames, URDF `<inertial>` masses, one attachment or several grips with stiffness-based load sharing, end releases and springs, support springs, stress indicator, staged assembly, sampled path validation, a structural feasibility decorator for the planners, and a linear buckling estimate. PyNite reference cases.
+  - Next: measured connection stiffness; a sparse solver for larger models; a cached grip compliance; Grasshopper components after review.
 
 ### Next steps
 

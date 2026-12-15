@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Experimental deformation-aware structure query (ADR 0003), off by default. `PreparedFrame` is a linear elastic 3D Euler–Bernoulli frame with per-member sections, a configurable gravity vector, supports for each DOF, consistent self-weight, reactions and a deformed member frame at any member parameter. It factorises the stiffness once and reuses the factor for each new load case. `StructureMountedRobot.Evaluate` applies the robot gravity force and centre-of-mass moment at one rigid attachment and returns the deformed attachment frame, the robot base and the link frames. Masses come from the user; a link without a mass gives a diagnostic.
 - Test-only reference script `tools/structures/pynite_reference.py` and its results in `tests/fixtures/structures`.
+- `UrdfRobotLoader` reads `<inertial>` (mass, centre of mass, inertia) into `KinematicLink.Inertial`. `LinkMass.FromTree` gives the masses for the structure query. A negative mass throws. A link without a mass value has no inertial data. (ADR 0004)
+- `StructureMountedRobot.EvaluateGrips`: a robot on several grips (rigid, spring or released DOFs). The grip wrenches conserve the total wrench and share an indeterminate load by stiffness. Grips that do not close the loop give `IncompatibleAttachment`.
+- Member end connections (`FrameEndConnection`: released, spring or rigid for each local DOF), support springs (`FrameSupport.Springs`), member end forces and a stress indicator with `CouplingOptions.MaxStressPa`.
+- `StagedFrame`: a structural state for each assembly stage, in accumulate mode (new members go in stress-free) or reconstruct mode. `Stage(k)` gives a frame view for the robot queries of that stage.
+- `StructureTrajectoryValidator`: a sampled check of a joint path on the deformed structure (limits, utilisation, TCP drift, optional reach and collision hooks).
+- `StructuralFeasibilityChecker`: an opt-in `ICollisionChecker` decorator that adds the structure check to the planners and the trajectory validator.
+- `PreparedFrame.LinearBuckling`: a linear buckling load factor estimate for screening.
+
+### Changed
+
+- The displacement field inside a frame element now includes the clamped response to the loads in that element. Deformed frames between element nodes are exact for Euler–Bernoulli beams. Values at element nodes do not change.
 
 ### Fixed
 

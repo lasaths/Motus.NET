@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed. Experimental. Off by default. Outside the Supported surface.
+Proposed. Experimental. Off by default. Outside the Supported surface. ADR 0004 extends this ADR and changes decisions 5, 7 and 10.
 
 ## Context
 
