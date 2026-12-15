@@ -19,7 +19,7 @@ public enum StagingMode
 /// Progressive assembly: one <see cref="PreparedFrame"/> per stage (members installed so far, their nodes and the
 /// supports on those nodes), with the locked-in state of that stage. <see cref="Stage"/> gives a frame view whose
 /// self-weight state is the locked-in state, so the robot queries reuse the factor of that stage without a change.
-/// Linear superposition on the design geometry: small displacements, so a new member is installed between the design
+/// Linear superposition on the design geometry: small displacements, so a new member is installed stress-free between the displaced
 /// node positions and the summed displacements are relative to the design geometry.
 /// </summary>
 public sealed class StagedFrame

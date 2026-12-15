@@ -5,6 +5,33 @@ namespace Motus.Core.Tests;
 
 public class UrdfWriterTests
 {
+    [Fact]
+    public void LegacyKinematicLinkConstructorRemainsCallable()
+    {
+        var ctor = typeof(KinematicLink).GetConstructor([typeof(string), typeof(string), typeof(string)]);
+        Assert.NotNull(ctor);
+        Assert.Null(((KinematicLink)ctor.Invoke(["link", null, null])).Inertial);
+    }
+
+    [Fact]
+    public void EditRoundTripPreservesGravityMomentAndInertia()
+    {
+        var mass = new LinkInertial(2, 0.125, -0.02, 0.5, 0.1, 0.2, 0.3, 1, 0.01, 0.02, 1, 0.03, 1);
+        var arm = RobotDescription.Assemble("arm", [new UrdfLink("base_link"), new UrdfLink(mass, "link1")],
+            SmallArm().Joints, tipLink: "link1");
+        var xml = UrdfWriter.ToXml(arm);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            Assert.True(UrdfWriter.TryParse(xml, out var model, out var errors), string.Join(", ", errors));
+            var links = model!.ToKinematicTree().Links;
+            Assert.Null(links.Single(l => l.Name == "base_link").Inertial);
+            var actual = links.Single(l => l.Name == "link1").Inertial;
+            Assert.Equal(mass, actual);
+            Assert.Equal(2.4525, actual!.ComX * actual.MassKg * 9.81, 10);
+            xml = UrdfWriter.ToXml(model);
+        }
+    }
+
     private static RobotDescription SmallArm() =>
         RobotDescription.Assemble(
             "box_arm",

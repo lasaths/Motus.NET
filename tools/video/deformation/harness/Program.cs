@@ -187,9 +187,13 @@ var limitedChecker = new StructuralFeasibilityChecker(free, frame, fk, masses, a
     opts with { Coupling = opts.Coupling with { MaxTranslationM = limitM } });
 var planLimited = Plan(limitedChecker);
 
+if (!report.AllValid || limited.AllValid || !planOpen.Success || planLimited.Success ||
+    limitedChecker.StructuralRejects == 0)
+    throw new InvalidOperationException($"Unexpected structural pilot results. Open path {report.AllValid}, limited path {limited.AllValid}, open plan {planOpen.Success}, limited plan {planLimited.Success}, rejects {limitedChecker.StructuralRejects}");
+
 var json = new
 {
-    note = "Real output of Motus.NET feat/deformation-aware-assembly (StagedFrame, StructureMountedRobot, StructureTrajectoryValidator, StructuralFeasibilityChecker).",
+    note = "Experimental sampled quasi-static analysis. SI inputs, displacement display in mm. Collision checking disabled for this structural example.",
     section = new { outerDiameterMm = Ro * 2000, wallMm = Wall * 1000, youngGPa = E / 1e9, shearGPa = G / 1e9, density = Rho, stressLimitMPa = StressLimit / 1e6 },
     robot = new { name = "UR10e", massKg = robotMass, payloadKg = PayloadKg, attachMember = "B1", attachT = 0.5 },
     members = members.Select(m => new { id = m.Id, a = m.NodeA, b = m.NodeB }),

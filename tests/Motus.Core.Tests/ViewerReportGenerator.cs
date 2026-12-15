@@ -374,7 +374,10 @@ internal static class ViewerReportGenerator
   public static void Write(string repoRoot, ViewerReport report)
   {
     var json = JsonSerializer.Serialize(report, WriteOptions);
-    File.WriteAllText(ReportPath(repoRoot), json);
+    var target = Environment.GetEnvironmentVariable("MOTUS_UPDATE_VIEWER_REPORT") == "1"
+      ? ReportPath(repoRoot)
+      : Path.Combine(AppContext.BaseDirectory, "viewer_report.json");
+    File.WriteAllText(target, json);
   }
 
   public static string? MapViewerFixtureId(string urdfFile)

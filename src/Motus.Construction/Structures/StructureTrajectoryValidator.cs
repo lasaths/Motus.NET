@@ -11,11 +11,16 @@ namespace Motus.Construction.Structures;
 /// <param name="Solution">Structure solution of the sample (self-weight or locked-in state plus robot load).</param>
 public sealed record TrajectorySampleContext(int Index, IReadOnlyList<double> Q, double[] RobotBase, PreparedFrame Frame, FrameSolution Solution);
 
+/// <summary>Geometry supplied to the collision checker. Capsule results are screening only.</summary>
+public enum StructureCollisionScope { None, OriginalScene, DeformedBaseOnly, DeformedCapsuleScreen }
+
 /// <summary>Options of <see cref="StructureTrajectoryValidator"/>. All checks other than the structural limits are opt-in.</summary>
 public sealed record TrajectoryCheckOptions
 {
     /// <summary>Coupling iteration and structural limits (translation, rotation, stress).</summary>
     public CouplingOptions Coupling { get; init; } = new();
+    /// <summary>Allow omitted link masses to count as zero, with warnings. Explicit zero mass is always allowed.</summary>
+    public bool AllowMissingMasses { get; init; }
     /// <summary>Link whose pose drift (deformed against rigid structure) is reported; null = last link.</summary>
     public string? TcpLink { get; init; }
     /// <summary>Optional limit on the TCP translation drift (m).</summary>
@@ -51,7 +56,12 @@ public sealed record TrajectorySample(
     double TcpDriftRad,
     bool? ReachOk,
     bool? CollisionFree,
-    IReadOnlyList<string> Failures);
+    IReadOnlyList<string> Failures)
+{
+    public double TotalMassKg { get; init; }
+    public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
+    public StructureCollisionScope CollisionScope { get; init; }
+}
 
 /// <summary>Validation of a sampled path. The check holds at the samples only: it is not a continuous certificate.</summary>
 public sealed record TrajectoryReport(
@@ -62,7 +72,9 @@ public sealed record TrajectoryReport(
     double PeakUtilisation,
     IReadOnlyList<TrajectorySample> Samples)
 {
-    public string Note => "sampled: valid at the given joint states only, not between them";
+    public double TotalMassKg => Samples[0].TotalMassKg;
+    public IReadOnlyList<string> Warnings => Samples[0].Warnings;
+    public string Note => "sampled joint states only. Deformed capsules screen for possible contact, without exact curved-member verification.";
 }
 
 /// <summary>
@@ -77,10 +89,10 @@ public static class StructureTrajectoryValidator
     public static TrajectoryReport Validate(PreparedFrame frame, TreeForwardKinematics fk, IReadOnlyList<LinkMass> masses,
         IReadOnlyList<IReadOnlyList<double>> path, RobotAttachment attachment, TrajectoryCheckOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(attachment);
+        StructuralInputs.Validate(attachment);
         var refAt = frame.EvaluateMember(frame.SelfWeight ?? throw new InvalidOperationException(frame.Note), attachment.MemberId, attachment.T).ReferenceFrame;
         var refBase = Transforms.Multiply(refAt, attachment.MountInMember);
-        return Run(frame, fk, path, options, (q, o) =>
+        return Run(frame, fk, masses, path, options, (q, o) =>
         {
             var r = StructureMountedRobot.Evaluate(frame, fk, masses, q, attachment, o);
             var loads = r.Solution is null ? Array.Empty<GripLoad>() : new[] { new GripLoad(attachment.MemberId, attachment.T, r.Force, r.Moment) };
@@ -92,14 +104,13 @@ public static class StructureTrajectoryValidator
     public static TrajectoryReport Validate(PreparedFrame frame, TreeForwardKinematics fk, IReadOnlyList<LinkMass> masses,
         IReadOnlyList<IReadOnlyList<double>> path, IReadOnlyList<RobotGrip> grips, TrajectoryCheckOptions? options = null)
     {
-        ArgumentNullException.ThrowIfNull(grips);
-        if (grips.Count == 0) throw new ArgumentException("at least one grip is necessary", nameof(grips));
+        StructuralInputs.Validate(grips);
         var self = frame.SelfWeight ?? throw new InvalidOperationException(frame.Note);
         var g0 = grips[0];
         var l0 = fk.Tree.IndexOfLink(g0.Link);
         var refMember = frame.EvaluateMember(self, g0.MemberId, g0.T).ReferenceFrame;
         var mats = NewMats(fk);
-        return Run(frame, fk, path, options, (q, o) =>
+        return Run(frame, fk, masses, path, options, (q, o) =>
         {
             fk.ComputeLinkTransformsInto(q, mats);
             var refBase = Transforms.Multiply(refMember, Transforms.Inverse(Transforms.Multiply(mats[l0], g0.GripInLink)));
@@ -118,15 +129,18 @@ public static class StructureTrajectoryValidator
     delegate (FrameStatus Status, FrameSolution? Solution, double[]? Base, double[][]? Links, bool WithinLimits,
         IReadOnlyList<string> Diagnostics, IReadOnlyList<GripLoad> Loads, double[] RefBase) Sampler(IReadOnlyList<double> q, CouplingOptions o);
 
-    static TrajectoryReport Run(PreparedFrame frame, TreeForwardKinematics fk, IReadOnlyList<IReadOnlyList<double>> path,
+    static TrajectoryReport Run(PreparedFrame frame, TreeForwardKinematics fk, IReadOnlyList<LinkMass> masses,
+        IReadOnlyList<IReadOnlyList<double>> path,
         TrajectoryCheckOptions? options, Sampler sample)
     {
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(fk);
         ArgumentNullException.ThrowIfNull(path);
         var o = options ?? new TrajectoryCheckOptions();
-        if (o.CapsulesPerMember < 1) throw new ArgumentOutOfRangeException(nameof(options), "CapsulesPerMember must be at least 1");
-        if (!(o.MemberRadiusM >= 0)) throw new ArgumentOutOfRangeException(nameof(options), "MemberRadiusM must be non-negative");
+        StructuralInputs.Validate(o);
+        if (path.Count == 0) throw new ArgumentException("at least one joint sample is required", nameof(path));
+        var (links, total, warnings) = StructureMountedRobot.MassList(fk.Tree, masses);
+        var missing = links.Select(l => l.Index).Distinct().Count() < fk.LinkCount;
         var tcp = o.TcpLink is null ? fk.LinkCount - 1 : fk.Tree.IndexOfLink(o.TcpLink);
         var mats = NewMats(fk);
         var samples = new List<TrajectorySample>(path.Count);
@@ -135,19 +149,22 @@ public static class StructureTrajectoryValidator
         for (var i = 0; i < path.Count; i++)
         {
             var q = path[i];
+            StructuralInputs.JointValues(fk, q);
             var r = sample(q, o.Coupling);
             var failures = new List<string>();
+            if (missing && !o.AllowMissingMasses)
+                failures.Add("Missing mass data. Supply explicit zero masses for massless links or enable AllowMissingMasses.");
             if (r.Status != FrameStatus.Success || r.Solution is null || r.Base is null || r.Links is null)
             {
                 failures.Add($"structure query: {r.Status}");
-                failures.AddRange(r.Diagnostics);
+                failures.AddRange(r.Diagnostics.Skip(warnings.Count));
                 samples.Add(new TrajectorySample(i, r.Status, false, double.NaN, double.NaN, double.NaN, double.NaN, r.Loads, r.Base,
-                    double.NaN, double.NaN, null, null, failures));
+                    double.NaN, double.NaN, null, null, failures) { TotalMassKg = total, Warnings = warnings });
                 if (first < 0) first = i;
                 continue;
             }
             var s = r.Solution;
-            if (!r.WithinLimits) failures.AddRange(r.Diagnostics);
+            if (!r.WithinLimits) failures.AddRange(r.Diagnostics.Skip(warnings.Count));
             var util = Utilisation(s, o.Coupling);
 
             // TCP drift: deformed pose against the pose on the rigid (reference) structure.
@@ -179,16 +196,24 @@ public static class StructureTrajectoryValidator
             if (!double.IsNaN(s.MaxStressPa)) peakS = double.IsNaN(peakS) ? s.MaxStressPa : Math.Max(peakS, s.MaxStressPa);
             if (!double.IsNaN(util)) peakU = double.IsNaN(peakU) ? util : Math.Max(peakU, util);
             samples.Add(new TrajectorySample(i, r.Status, valid, s.MaxTranslationM, s.MaxRotationRad, s.MaxStressPa, util, r.Loads,
-                r.Base, driftT, driftR, reach, free, failures));
+                r.Base, driftT, driftR, reach, free, failures)
+            {
+                TotalMassKg = total, Warnings = warnings,
+                CollisionScope = free is null ? StructureCollisionScope.None : Scope(frame, o)
+            });
         }
         return new TrajectoryReport(first < 0, first, peakT, peakS, peakU, samples);
     }
+
+    internal static StructureCollisionScope Scope(PreparedFrame frame, TrajectoryCheckOptions o) =>
+        o.MemberRadiusM > 0 && frame.Model.Members.Any(m => o.MembersExcludedFromCollision?.Contains(m.Id) != true)
+            ? StructureCollisionScope.DeformedCapsuleScreen : StructureCollisionScope.DeformedBaseOnly;
 
     /// <summary>Largest ratio of a structural value to its limit over the limits that are set; NaN when none is set.</summary>
     public static double Utilisation(FrameSolution s, CouplingOptions o)
     {
         ArgumentNullException.ThrowIfNull(s);
-        ArgumentNullException.ThrowIfNull(o);
+        StructuralInputs.Validate(o);
         var u = double.NaN;
         void Take(double v) => u = double.IsNaN(u) ? v : Math.Max(u, v);
         if (o.MaxTranslationM is { } t && t > 0) Take(s.MaxTranslationM / t);
@@ -199,13 +224,13 @@ public static class StructureTrajectoryValidator
 
     /// <summary>
     /// Collision scene of the deformed structure: capsules along each member centreline (radius
-    /// <see cref="TrajectoryCheckOptions.MemberRadiusM"/>) plus the static scene. Names: "structure:{member}:{k}".
+    /// <see cref="TrajectoryCheckOptions.MemberRadiusM"/>) plus the chord deviation bound and static scene. Screening only. Names: "structure:{member}:{k}".
     /// </summary>
     public static CollisionScene DeformedScene(PreparedFrame frame, FrameSolution solution, TrajectoryCheckOptions options)
     {
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(solution);
-        ArgumentNullException.ThrowIfNull(options);
+        StructuralInputs.Validate(options);
         var objects = new List<CollisionObject>(options.StaticScene?.Objects ?? Array.Empty<CollisionObject>());
         if (options.MemberRadiusM > 0)
         {
@@ -213,15 +238,18 @@ public static class StructureTrajectoryValidator
             foreach (var m in frame.Model.Members)
             {
                 if (options.MembersExcludedFromCollision?.Contains(m.Id) == true) continue;
-                var pts = Enumerable.Range(0, n + 1).Select(k => frame.EvaluateMember(solution, m.Id, (double)k / n).DeformedFrame).ToList();
+                var pts = Enumerable.Range(0, n + 1).Select(k => frame.EvaluateMember(solution, m.Id, (double)k / n)).ToList();
                 for (var k = 0; k < n; k++)
                 {
-                    double ax = pts[k][3], ay = pts[k][7], az = pts[k][11], bx = pts[k + 1][3], by = pts[k + 1][7], bz = pts[k + 1][11];
+                    var a = pts[k].DeformedFrame;
+                    var b = pts[k + 1].DeformedFrame;
+                    var deviation = frame.ChordDeviation(solution, m.Id, (double)k / n, (double)(k + 1) / n, pts[k], pts[k + 1]);
+                    double ax = a[3], ay = a[7], az = a[11], bx = b[3], by = b[7], bz = b[11];
                     double dx = bx - ax, dy = by - ay, dz = bz - az, len = FrameSolution.Norm(dx, dy, dz);
-                    if (len <= 0) continue;
+                    if (!(len > 0)) throw new InvalidOperationException($"collapsed chord on member {m.Id} at {k}");
                     var (w, x, y, z) = QuatFromZ(dx / len, dy / len, dz / len);
                     objects.Add(CollisionObject.Capsule($"structure:{m.Id}:{k}", new Frame((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2, w, x, y, z),
-                        options.MemberRadiusM, len / 2));
+                        options.MemberRadiusM + deviation, len / 2));
                 }
             }
         }

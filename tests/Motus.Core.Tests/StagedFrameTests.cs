@@ -35,6 +35,29 @@ public class StagedFrameTests
     }
 
     [Fact]
+    public void StressFreeInstallation_KeepsEndpointsMountAndCollisionGeometryTogether()
+    {
+        var view = StagedFrame.Prepare(Model(), Stages).Stage(1);
+        var tree = new KinematicTree("body", new[] { new KinematicLink("body") }, Array.Empty<KinematicJoint>(), 0, Array.Empty<int>());
+        var robot = StructureMountedRobot.Evaluate(view, new TreeForwardKinematics(tree), new[] { new LinkMass("body", 3) },
+            Array.Empty<double>(), new RobotAttachment("BC", 0, Transforms.Identity()));
+        Assert.Equal(FrameStatus.Success, robot.Status);
+        Assert.Equal(L + robot.Solution!.Node("B").X, robot.RobotBase![3], 12);
+        Assert.Equal(robot.Solution.Node("B").Z, robot.RobotBase[11], 12);
+        foreach (var s in new[] { view.SelfWeight!, robot.Solution })
+        {
+            var ab = view.EvaluateMember(s, "AB", 1);
+            var bc = view.EvaluateMember(s, "BC", 0);
+            Assert.Equal(ab.Displacement.Z, bc.Displacement.Z, 12);
+            Assert.Equal(ab.Rotation.Y, bc.Rotation.Y, 12);
+            var scene = StructureTrajectoryValidator.DeformedScene(view, s, new TrajectoryCheckOptions { MemberRadiusM = 0.03 });
+            var cap = scene.Objects.Single(o => o.Name == "structure:BC:0");
+            var p = view.EvaluateMember(s, "BC", 0.25).DeformedFrame;
+            Assert.Equal((ab.DeformedFrame[11] + p[11]) / 2, cap.Pose.Z, 12);
+        }
+    }
+
+    [Fact]
     public void Reconstruct_IsTheFinalStructureBuiltAtOnce()
     {
         var staged = StagedFrame.Prepare(Model(), Stages, StagingMode.Reconstruct);

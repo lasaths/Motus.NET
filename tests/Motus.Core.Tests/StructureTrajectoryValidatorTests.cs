@@ -27,6 +27,35 @@ public class StructureTrajectoryValidatorTests
     static readonly IReadOnlyList<double>[] Path = { new[] { -1.5, 0.0 }, new[] { -0.8, 1.2 }, new[] { 0.0, 0.0 }, new[] { 0.3, -0.6 }, new[] { 1.5, 0.0 } };
 
     [Fact]
+    public void MissingLoadDataNeedsExplicitConsentAndRemainsVisible()
+    {
+        var frame = PreparedFrame.Prepare(LinearFrameTests.Cantilever(2, Tube));
+        var strict = StructureTrajectoryValidator.Validate(frame, Arm(), [], Path, At);
+        Assert.False(strict.AllValid);
+        Assert.Equal(0, strict.TotalMassKg);
+        Assert.Contains(strict.Warnings, w => w.Contains("fore"));
+        var partial = StructureTrajectoryValidator.Validate(frame, Arm(), Masses[..2], Path, At,
+            new TrajectoryCheckOptions { AllowMissingMasses = true });
+        Assert.True(partial.AllValid);
+        Assert.Equal(3.5, partial.TotalMassKg);
+        Assert.All(partial.Samples, s => Assert.Contains(s.Warnings, w => w.Contains("fore")));
+    }
+
+    [Fact]
+    public void RejectsDegenerateMountAndNonFiniteThresholds()
+    {
+        var f = PreparedFrame.Prepare(LinearFrameTests.Cantilever(2, Tube));
+        Assert.Throws<ArgumentException>(() =>
+            StructureTrajectoryValidator.Validate(f, Arm(), Masses, Path, new RobotAttachment("AB", .5, new double[16])));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            StructureTrajectoryValidator.Validate(f, Arm(), Masses, Path, At,
+                new TrajectoryCheckOptions { MaxTcpDriftM = double.NaN }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            StructureTrajectoryValidator.Validate(f, Arm(), Masses, Path, At,
+                new TrajectoryCheckOptions { Coupling = new CouplingOptions { MaxTranslationM = double.PositiveInfinity } }));
+    }
+
+    [Fact]
     public void EachSample_MatchesTheSingleQuery_AndReportsTcpDrift()
     {
         var f = PreparedFrame.Prepare(LinearFrameTests.Cantilever(2.0, Tube));
@@ -121,7 +150,7 @@ public class StructureTrajectoryValidatorTests
         var p0 = f.EvaluateMember(r.Solution!, "AB", 0.8).DeformedFrame;
         var p1 = f.EvaluateMember(r.Solution!, "AB", 1.0).DeformedFrame;
         Assert.Equal((p0[11] + p1[11]) / 2, cap.Pose.Z, 12);
-        Assert.Equal(0.03, cap.ExtentX);
+        Assert.True(cap.ExtentX >= 0.03); // includes the chord deviation bound
         var axis = Transforms.TransformPoint(Transforms.FromFrame(new Frame(0, 0, 0, cap.Pose.Qw, cap.Pose.Qx, cap.Pose.Qy, cap.Pose.Qz)), 0, 0, 1);
         double dx = p1[3] - p0[3], dz = p1[11] - p0[11], len = Math.Sqrt(dx * dx + dz * dz);
         Assert.Equal(dx / len, axis[0], 9);

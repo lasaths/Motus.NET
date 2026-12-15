@@ -159,16 +159,23 @@ public sealed class FrameSolution
         RelativeResidual = residual;
         for (var i = 0; i < u.Length / 6; i++)
         {
-            MaxTranslationM = Math.Max(MaxTranslationM, Norm(u[i * 6], u[i * 6 + 1], u[i * 6 + 2]));
-            MaxRotationRad = Math.Max(MaxRotationRad, Norm(u[i * 6 + 3], u[i * 6 + 4], u[i * 6 + 5]));
+            MaxNodeTranslationM = Math.Max(MaxNodeTranslationM, Norm(u[i * 6], u[i * 6 + 1], u[i * 6 + 2]));
+            MaxNodeRotationRad = Math.Max(MaxNodeRotationRad, Norm(u[i * 6 + 3], u[i * 6 + 4], u[i * 6 + 5]));
         }
+        fieldBounds = new(() => frame.FieldBounds(this));
         (MaxStressPa, MaxStressMember) = frame.MaxStress(this);
     }
 
     /// <summary>Largest node translation (m) over all element nodes.</summary>
-    public double MaxTranslationM { get; }
+    public double MaxNodeTranslationM { get; }
     /// <summary>Largest node rotation (rad) over all element nodes.</summary>
-    public double MaxRotationRad { get; }
+    public double MaxNodeRotationRad { get; }
+
+    readonly Lazy<(double Translation, double Rotation)> fieldBounds;
+    /// <summary>Upper bound on translation (m) over nodes and member interiors.</summary>
+    public double MaxTranslationM => fieldBounds.Value.Translation;
+    /// <summary>Upper bound on rotation (rad) over nodes and member interiors.</summary>
+    public double MaxRotationRad => fieldBounds.Value.Rotation;
     /// <summary>Support reactions by node id: Fx, Fy, Fz (N), Mx, My, Mz (N·m) in global axes, on fixed and spring DOFs; 0 on free DOFs.</summary>
     public IReadOnlyDictionary<string, double[]> Reactions { get; }
     /// <summary>|K u − f| / |f| on the free DOFs (0 when there is no load).</summary>
@@ -406,7 +413,7 @@ public sealed partial class PreparedFrame
 
     /// <summary>
     /// <paramref name="s"/> (a solution of another frame on the same model nodes, for example an earlier stage) put onto
-    /// this frame by node and element keys. Nodes and elements that <paramref name="s"/> does not have get zero.
+    /// this frame by node and element keys. New members inherit joint geometry without inheriting strain.
     /// </summary>
     internal FrameSolution MapFrom(FrameSolution s)
     {
@@ -424,7 +431,34 @@ public sealed partial class PreparedFrame
         for (var e = 0; e < n; e++) { ue[e] = new double[12]; ef[e] = new double[12]; }
         foreach (var (id, first) in memberIndex)
         {
-            if (!src.memberIndex.TryGetValue(id, out var sf)) continue;
+            if (!src.memberIndex.TryGetValue(id, out var sf))
+            {
+                // Install on the displaced joints. Interpolate the reference offset with the same
+                // Hermite field at any mesh density. End forces stay zero until a new load acts.
+                var start = elements[first];
+                var end = elements[first + ne - 1];
+                var joint = new double[12];
+                Array.Copy(u, start.A * 6, joint, 0, 6);
+                Array.Copy(u, end.B * 6, joint, 6, 6);
+                var local = FrameKernel.MultiplyVec(start.T, joint);
+                for (var k = 1; k < ne; k++)
+                {
+                    var (shape, slope) = Shape((double)k / ne, start.L * ne);
+                    var t = FrameKernel.MultiplyVec(shape, local);
+                    var r0 = FrameKernel.MultiplyVec(slope, local);
+                    var offset = elements[first + k].A * 6;
+                    RotateBack(start.T, t[0], t[1], t[2]).CopyTo(u, offset);
+                    RotateBack(start.T, r0[0], r0[1], r0[2]).CopyTo(u, offset + 3);
+                }
+                for (var k = 0; k < ne; k++)
+                {
+                    var el = elements[first + k];
+                    Array.Copy(u, el.A * 6, joint, 0, 6);
+                    Array.Copy(u, el.B * 6, joint, 6, 6);
+                    ue[first + k] = FrameKernel.MultiplyVec(el.T, joint);
+                }
+                continue;
+            }
             for (var k = 0; k < ne; k++)
             {
                 ue[first + k] = (double[])s.Ue[sf + k].Clone();

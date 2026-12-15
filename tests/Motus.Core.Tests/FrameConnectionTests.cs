@@ -22,6 +22,23 @@ public class FrameConnectionTests
     static void Near(double expected, double actual, double rel = 1e-9) =>
         Assert.True(Math.Abs(expected - actual) <= rel * Math.Abs(expected) + 1e-15, $"expected {expected:E9}, actual {actual:E9}");
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(8)]
+    public void ClampedBeam_InteriorPeakAndSingleCapsuleBound(int elements)
+    {
+        var frame = Beam([new FrameSupport("A"), new FrameSupport("B")], ne: elements, gz: -9.81);
+        var solution = frame.SelfWeight!;
+        double sag = Sec.MassPerMetre * 9.81 * Math.Pow(L, 4) / (384 * EI);
+        if (elements == 1) Assert.Equal(0, solution.MaxNodeTranslationM);
+        Assert.True(solution.MaxTranslationM > 0.00001);
+        Assert.InRange(solution.MaxTranslationM, sag - 1e-14, sag + 1e-12);
+        var scene = StructureTrajectoryValidator.DeformedScene(frame, solution,
+            new TrajectoryCheckOptions { CapsulesPerMember = 1, MemberRadiusM = .03 });
+        Assert.True(Assert.Single(scene.Objects).ExtentX >= .03 + sag - 1e-14);
+    }
+
     [Fact]
     public void PinnedEnds_GiveTheSimplySupportedBeam()
     {
@@ -88,7 +105,7 @@ public class FrameConnectionTests
         Near(-p * a * a * (3 * L - a) / (6 * EI), s.Node("B").Z);
         Near(-p * a * a * (3 * L - a) / (6 * EI), f.EvaluateMember(s, "AB", 1).Displacement.Z);
         var w = f.SelfWeight!;
-        Assert.Equal(0, w.MaxTranslationM);
+        Assert.Equal(0, w.MaxNodeTranslationM);
         var g = Beam(new[] { new FrameSupport("A") }, ne: 1, gz: -9.81);
         var q = Sec.MassPerMetre * 9.81;
         Near(-q * Math.Pow(L, 4) / (8 * EI), g.SelfWeight!.Node("B").Z);

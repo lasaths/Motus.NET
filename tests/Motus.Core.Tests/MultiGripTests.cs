@@ -103,6 +103,51 @@ public class MultiGripTests
         Assert.Equal(FrameStatus.Mechanism, line.Status);
     }
 
+    [Fact]
+    public void OffsetCom_ConvergesToIndependentTwoSpringEquilibrium()
+    {
+        // Both grips act directly on fixed supports one metre apart. Only the two
+        // vertical springs deform. With pitch theta, z1=z0-theta, Fi=k*zi.
+        var model = Cantilevers(Stiff, (0, 0, 1, 0), (1, 0, 2, 0));
+        var frame = PreparedFrame.Prepare(model);
+        const double k = 2500, weight = 5 * 9.81, a = 0.25, h = 0.3;
+        var inf = double.PositiveInfinity;
+        var grips = new[]
+        {
+            new RobotGrip("C0", 0, "body", At(0, 0, 0), new GripStiffness(inf, inf, k, inf, 0, 0)),
+            new RobotGrip("C1", 0, "body", At(1, 0, 0), new GripStiffness(0, inf, k, 0, 0, 0))
+        };
+        var masses = new[] { new LinkMass("body", 5, a, 0, h) };
+        MultiGripResult Run(int cap) => StructureMountedRobot.EvaluateGrips(frame, Body(), masses,
+            Array.Empty<double>(), grips, new CouplingOptions { MaxIterations = cap, TranslationTolM = 1e-13, RotationTolRad = 1e-13 });
+        var once = Run(1);
+        Assert.Equal(FrameStatus.NonConvergence, once.Status);
+        Assert.False(once.WithinLimits);
+        var r = Run(25);
+        Assert.Equal(FrameStatus.Success, r.Status);
+        Assert.True(r.Iterations > 2);
+
+        // Independent scalar bisection. Moment equilibrium requires -F1=W*cx(theta).
+        static double X(double theta) => a * Math.Cos(theta) + h * Math.Sin(theta);
+        double lo = -0.1, hi = 0.1;
+        for (var i = 0; i < 60; i++)
+        {
+            var mid = (lo + hi) / 2;
+            if (k * mid > weight * (2 * X(mid) - 1)) hi = mid;
+            else lo = mid;
+        }
+        var x = X(lo);
+        Assert.Equal(x, r.CentreOfMass.X, 10);
+        Assert.Equal(-weight * (1 - x) / k, r.RobotBase![11], 11);
+        Assert.Equal(Math.Sin(lo), r.RobotBase[2], 11);
+        Assert.Equal(-weight * (1 - x), r.GripLoads[0].Force.Z, 9);
+        Assert.Equal(-weight * x, r.GripLoads[1].Force.Z, 9);
+        Assert.Equal(weight * (1 - x), r.Solution!.Reactions["S0"][2], 9);
+        Assert.Equal(weight * x, r.Solution.Reactions["S1"][2], 9);
+        Assert.Equal(0, weight + r.GripLoads.Sum(g => g.Force.Z), 9);
+        Assert.Equal(0, weight * x + r.GripLoads[1].Force.Z - r.GripLoads.Sum(g => g.Moment.Y), 9);
+    }
+
     static double[] Solve3(double[,] a, double[] b)
     {
         double D(double[,] m) => m[0, 0] * (m[1, 1] * m[2, 2] - m[1, 2] * m[2, 1]) - m[0, 1] * (m[1, 0] * m[2, 2] - m[1, 2] * m[2, 0]) + m[0, 2] * (m[1, 0] * m[2, 1] - m[1, 1] * m[2, 0]);

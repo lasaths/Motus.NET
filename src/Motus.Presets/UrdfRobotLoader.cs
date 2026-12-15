@@ -253,7 +253,7 @@ public static class UrdfRobotLoader
     }
 
     /// <summary>URDF <c>inertial</c> (mass, origin, inertia); null when the link has none or no mass value. A negative or non-finite mass stops the load.</summary>
-    private static LinkInertial? ParseInertial(XElement linkEl, string linkName)
+    internal static LinkInertial? ParseInertial(XElement linkEl, string linkName)
     {
         var inertial = linkEl.Elements().FirstOrDefault(e => e.Name.LocalName == "inertial");
         if (inertial is null) return null;

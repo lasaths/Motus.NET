@@ -27,13 +27,19 @@ public sealed class StructuralFeasibilityChecker : IBaseFrameCollisionChecker
     public StructuralFeasibilityChecker(ICollisionChecker inner, PreparedFrame frame, TreeForwardKinematics fk,
         IReadOnlyList<LinkMass> masses, RobotAttachment attachment, TrajectoryCheckOptions? options = null)
         : this(inner, frame, fk, masses, options)
-        => this.attachment = attachment ?? throw new ArgumentNullException(nameof(attachment));
+    {
+        StructuralInputs.Validate(attachment);
+        this.attachment = attachment;
+    }
 
     /// <summary>Robot on several grips (load sharing by stiffness).</summary>
     public StructuralFeasibilityChecker(ICollisionChecker inner, PreparedFrame frame, TreeForwardKinematics fk,
         IReadOnlyList<LinkMass> masses, IReadOnlyList<RobotGrip> grips, TrajectoryCheckOptions? options = null)
         : this(inner, frame, fk, masses, options)
-        => this.grips = grips is { Count: > 0 } ? grips : throw new ArgumentException("at least one grip is necessary", nameof(grips));
+    {
+        StructuralInputs.Validate(grips);
+        this.grips = grips;
+    }
 
     StructuralFeasibilityChecker(ICollisionChecker inner, PreparedFrame frame, TreeForwardKinematics fk,
         IReadOnlyList<LinkMass> masses, TrajectoryCheckOptions? options)
@@ -43,8 +49,16 @@ public sealed class StructuralFeasibilityChecker : IBaseFrameCollisionChecker
         this.fk = fk ?? throw new ArgumentNullException(nameof(fk));
         this.masses = masses ?? throw new ArgumentNullException(nameof(masses));
         this.options = (options ?? new TrajectoryCheckOptions()) with { Collision = null, StaticScene = null };
+        StructuralInputs.Validate(this.options);
+        (_, TotalMassKg, Warnings) = StructureMountedRobot.MassList(fk.Tree, masses);
         if (frame.Status != FrameStatus.Success) throw new ArgumentException(frame.Note, nameof(frame));
     }
+
+    public double TotalMassKg { get; }
+    public IReadOnlyList<string> Warnings { get; }
+    /// <summary>Geometry used when structural checks succeed. Evaluate alone omits the inner checker.</summary>
+    public StructureCollisionScope CollisionScope => inner is IBaseFrameCollisionChecker
+        ? StructureTrajectoryValidator.Scope(frame, options) : StructureCollisionScope.OriginalScene;
 
     /// <summary>Number of state checks.</summary>
     public long Checks => Interlocked.Read(ref checks);

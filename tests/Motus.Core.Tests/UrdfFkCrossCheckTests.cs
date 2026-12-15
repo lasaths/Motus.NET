@@ -19,13 +19,24 @@ public class UrdfFkCrossCheckTests
     }
 
     var report = ViewerReportGenerator.Build(RepoRoot);
-    ViewerReportGenerator.Write(RepoRoot, report);
-
     Assert.Equal(0, report.Summary.Failed);
     Assert.Equal(0, report.Summary.PlanningFailed);
     Assert.True(report.Summary.Total > 0);
     Assert.True(report.Summary.ViewerCases >= 12, "Expected multi-point FK suites for viewer fixtures");
     Assert.True(report.Summary.PlanningScenarios >= 2, "Expected RRT planning scenarios for viewer fixtures");
+    // RRT sample times and intermediate waypoints vary. Compare case identity and verdicts.
+    static string[] Outcomes(ViewerReportGenerator.ViewerReport value) =>
+        value.Fixtures.SelectMany(f => f.Value.Cases.Select(c => $"{f.Key}/fk/{c.Id}/{c.Passed}")
+            .Concat(f.Value.Scenarios.Select(s => $"{f.Key}/plan/{s.Id}/{s.Passed}")))
+            .Order(StringComparer.Ordinal).ToArray();
+    if (Environment.GetEnvironmentVariable("MOTUS_UPDATE_VIEWER_REPORT") != "1")
+    {
+      var expected = System.Text.Json.JsonSerializer.Deserialize<ViewerReportGenerator.ViewerReport>(
+          File.ReadAllText(ViewerReportGenerator.ReportPath(RepoRoot)),
+          new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+      Assert.Equal(Outcomes(expected!), Outcomes(report));
+    }
+    ViewerReportGenerator.Write(RepoRoot, report);
   }
 
   private static bool NodeAvailable()

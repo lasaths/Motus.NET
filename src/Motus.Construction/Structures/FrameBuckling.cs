@@ -24,7 +24,8 @@ public sealed partial class PreparedFrame
         ArgumentNullException.ThrowIfNull(solution);
         if (factor is null) throw new InvalidOperationException(Note);
         if (solution.Frame != this && solution.Frame.factor != factor) throw new ArgumentException("solution belongs to another frame", nameof(solution));
-        if (maxIterations < 1) throw new ArgumentOutOfRangeException(nameof(maxIterations));
+        StructuralInputs.Iterations(maxIterations, nameof(maxIterations));
+        StructuralInputs.Limit(relativeTolerance, nameof(relativeTolerance), true);
 
         // −K_G per element in global node DOFs (positive for compression).
         var kgn = new double[elements.Count][,];

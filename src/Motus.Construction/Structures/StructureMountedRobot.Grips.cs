@@ -58,17 +58,12 @@ public static partial class StructureMountedRobot
     {
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(fk);
-        ArgumentNullException.ThrowIfNull(grips);
-        if (grips.Count == 0) throw new ArgumentException("at least one grip is necessary", nameof(grips));
         var o = options ?? new CouplingOptions();
-        if (o.MaxIterations < 1) throw new ArgumentOutOfRangeException(nameof(options), "MaxIterations must be at least 1");
-        foreach (var g in grips)
-        {
-            if (g.GripInLink is not { Length: 16 } m || m.Any(v => !double.IsFinite(v))) throw new ArgumentException($"grip on '{g.MemberId}': GripInLink must be a finite 4×4", nameof(grips));
-            var k = g.Stiffness ?? GripStiffness.Rigid;
-            for (var dof = 0; dof < 6; dof++)
-                if (!(k[dof] >= 0) || double.IsNaN(k[dof])) throw new ArgumentOutOfRangeException(nameof(grips), $"grip on '{g.MemberId}': stiffness must be ≥ 0");
-        }
+        StructuralInputs.Validate(o);
+        StructuralInputs.Validate(grips);
+        StructuralInputs.JointValues(fk, q);
+        StructuralInputs.Limit(compatibilityTolM, nameof(compatibilityTolM));
+        StructuralInputs.Limit(compatibilityTolRad, nameof(compatibilityTolRad));
         var (links, total, diagnostics) = MassList(fk.Tree, masses);
         MultiGripResult Fail(FrameStatus s, string why)
         {

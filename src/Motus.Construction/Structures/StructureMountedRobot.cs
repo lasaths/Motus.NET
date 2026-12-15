@@ -79,10 +79,10 @@ public static partial class StructureMountedRobot
         ArgumentNullException.ThrowIfNull(q);
         ArgumentNullException.ThrowIfNull(attachment);
         var o = options ?? new CouplingOptions();
-        if (o.MaxIterations < 1) throw new ArgumentOutOfRangeException(nameof(options), "MaxIterations must be at least 1");
-        if (attachment.MountInMember is not { Length: 16 } mount || mount.Any(v => !double.IsFinite(v)))
-            throw new ArgumentException("MountInMember must be a finite 4×4 (16 values)", nameof(attachment));
-
+        StructuralInputs.Validate(o);
+        StructuralInputs.Validate(attachment);
+        StructuralInputs.JointValues(fk, q);
+        var mount = attachment.MountInMember;
         var tree = fk.Tree;
         var (links, total, diagnostics) = MassList(tree, masses);
 
@@ -135,7 +135,7 @@ public static partial class StructureMountedRobot
             ok && converged, diagnostics);
     }
 
-    static (List<(int Index, double M, double X, double Y, double Z)> Links, double Total, List<string> Diagnostics) MassList(KinematicTree tree, IReadOnlyList<LinkMass> masses)
+    internal static (List<(int Index, double M, double X, double Y, double Z)> Links, double Total, List<string> Diagnostics) MassList(KinematicTree tree, IReadOnlyList<LinkMass> masses)
     {
         ArgumentNullException.ThrowIfNull(masses);
         var diagnostics = new List<string>();
@@ -152,6 +152,7 @@ public static partial class StructureMountedRobot
         var missing = tree.Links.Where((_, i) => !withMass.Contains(i)).Select(l => l.Name).ToList();
         if (missing.Count > 0) diagnostics.Add($"incomplete physical data: no mass for link(s) {string.Join(", ", missing)}; they count as massless");
         var total = links.Sum(l => l.M);
+        if (!double.IsFinite(total)) throw new ArgumentOutOfRangeException(nameof(masses), "total mass must be finite");
         if (total == 0) diagnostics.Add("robot mass is zero: no robot load");
         return (links, total, diagnostics);
     }

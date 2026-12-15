@@ -104,7 +104,9 @@ public class LinearFrameReferenceTests
             }
             else sol = frame.Solve(loads);
             Assert.Equal(FrameStatus.Success, frame.Status);
-            foreach (var row in reference.Where(r => r[0] == id))
+            var rows = reference.Where(r => r[0] == id).ToList();
+            Assert.True(rows.Count > 0, $"No independent reference rows for {id}");
+            foreach (var row in rows)
             {
                 var expected = row.Skip(3).Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray();
                 double[] actual;

@@ -298,7 +298,7 @@ public sealed class RobotDescription
                        ?? link.Collisions.FirstOrDefault(v => v.Kind == UrdfGeometryKind.Mesh);
             var meshPath = mesh?.FilePath;
             var meshName = meshPath is null ? null : Path.GetFileName(meshPath.Replace('\\', '/'));
-            kLinks[i] = new KinematicLink(link.Name, meshName, meshPath);
+            kLinks[i] = new KinematicLink(link.Name, meshName, meshPath, link.Inertial);
         }
 
         var jointIndexByName = new Dictionary<string, int>(Joints.Count, StringComparer.Ordinal);

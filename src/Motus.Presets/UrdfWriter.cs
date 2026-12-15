@@ -189,7 +189,6 @@ public static class UrdfWriter
 
         var visuals = new List<UrdfGeometry>();
         var collisions = new List<UrdfGeometry>();
-        double? mass = null;
         double? r = null, g = null, b = null, a = null;
 
         foreach (var visual in linkEl.Elements().Where(e => e.Name.LocalName == "visual"))
@@ -208,12 +207,18 @@ public static class UrdfWriter
             collisions.Add(geom!);
         }
 
-        var inertial = linkEl.Elements().FirstOrDefault(e => e.Name.LocalName == "inertial");
-        var massEl = inertial?.Elements().FirstOrDefault(e => e.Name.LocalName == "mass");
-        if (massEl?.Attribute("value") is { } mv && !string.IsNullOrWhiteSpace(mv.Value))
-            mass = UrdfNumbers.Parse(mv.Value, 0, $"link '{linkName}' mass");
-
-        link = new UrdfLink(linkName, visuals, collisions, mass, r, g, b, a);
+        try
+        {
+            var data = UrdfRobotLoader.ParseInertial(linkEl, linkName);
+            link = data is null
+                ? new UrdfLink(linkName, visuals, collisions, null, r, g, b, a)
+                : new UrdfLink(data, linkName, visuals, collisions, r, g, b, a);
+        }
+        catch (InvalidDataException ex)
+        {
+            error = ex.Message;
+            return false;
+        }
         return true;
     }
 
@@ -519,13 +524,16 @@ public static class UrdfWriter
             el.Add(collision);
         }
 
-        if (link.Mass is { } mass)
+        if (link.Inertial is { } m)
         {
             el.Add(new XElement("inertial",
-                new XElement("mass", new XAttribute("value", Fmt(mass))),
+                new XElement("origin",
+                    new XAttribute("xyz", $"{Fmt(m.ComX)} {Fmt(m.ComY)} {Fmt(m.ComZ)}"),
+                    new XAttribute("rpy", $"{Fmt(m.Roll)} {Fmt(m.Pitch)} {Fmt(m.Yaw)}")),
+                new XElement("mass", new XAttribute("value", Fmt(m.MassKg))),
                 new XElement("inertia",
-                    new XAttribute("ixx", "1e-6"), new XAttribute("ixy", "0"), new XAttribute("ixz", "0"),
-                    new XAttribute("iyy", "1e-6"), new XAttribute("iyz", "0"), new XAttribute("izz", "1e-6"))));
+                    new XAttribute("ixx", Fmt(m.Ixx)), new XAttribute("ixy", Fmt(m.Ixy)), new XAttribute("ixz", Fmt(m.Ixz)),
+                    new XAttribute("iyy", Fmt(m.Iyy)), new XAttribute("iyz", Fmt(m.Iyz)), new XAttribute("izz", Fmt(m.Izz)))));
         }
 
         return el;

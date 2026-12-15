@@ -25,7 +25,11 @@ public sealed record LinkInertial(
 
 public sealed class KinematicLink
 {
-    public KinematicLink(string name, string? meshName = null, string? meshPath = null, LinkInertial? inertial = null)
+    // Keep the 2.4 constructor token available to already compiled consumers.
+    public KinematicLink(string name, string? meshName = null, string? meshPath = null)
+        : this(name, meshName, meshPath, null) { }
+
+    public KinematicLink(string name, string? meshName, string? meshPath, LinkInertial? inertial)
     {
         Name = name;
         MeshName = meshName;
