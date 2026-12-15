@@ -1,5 +1,6 @@
 using Motus.Native;
 using Motus.OMPL.Native;
+using System.Runtime.Loader;
 
 namespace Motus.Core.Tests;
 
@@ -22,6 +23,34 @@ public class NativeRuntimeTests
         // The managed availability helpers return false for missing symbols, just like a working stub.
         Assert.Equal(ExpectFullNative ? 1 : 0, NativeBindings.motus_ompl_is_available());
         Assert.Equal(ExpectFullNative ? 1 : 0, NativeBindings.motus_fcl_is_available());
+    }
+
+    [Fact]
+    public async Task ConcurrentFirstQueries_SeeTheLoadedLibrary()
+    {
+        if (!NativeBindings.LibraryLoaded) return;
+
+        // Get fresh resolver state even when earlier tests have used the default assembly.
+        var context = new AssemblyLoadContext("native-first-use", isCollectible: true);
+        try
+        {
+            var bindings = context.LoadFromAssemblyPath(typeof(NativeBindings).Assembly.Location)
+                .GetType(typeof(NativeBindings).FullName!, throwOnError: true)!;
+            var loaded = bindings.GetProperty(nameof(NativeBindings.LibraryLoaded))!
+                .GetMethod!.CreateDelegate<Func<bool>>();
+            const int workers = 8;
+            using var start = new Barrier(workers);
+            var queries = Enumerable.Range(0, workers).Select(_ => Task.Factory.StartNew(() =>
+            {
+                Assert.True(start.SignalAndWait(TimeSpan.FromSeconds(15)), "Native query workers did not start.");
+                return loaded();
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+            Assert.All(await Task.WhenAll(queries), value => Assert.True(value));
+        }
+        finally
+        {
+            context.Unload();
+        }
     }
 
     [Fact]

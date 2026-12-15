@@ -1,6 +1,6 @@
 # Motus.NET
 
-.NET 8 **host-agnostic** motion-planning core: models, FK/IK, collision, sampling/Cartesian planners, retiming, export, and robotic assembly planning. **Repository version 2.4.0.**
+.NET 8 **host-agnostic** motion-planning core for models, FK/IK, collision, sampling and Cartesian planners, retiming, export and robotic assembly planning. **Repository version 2.5.0.**
 
 <a href="docs/media/warren_truss_dark_annotated_detailed.mp4" aria-label="Bamboo arm placing the 7 members of a Warren truss over a pit, from the shipped AssemblyPlanner plan"><img src="docs/media/warren_truss_dark_annotated_detailed.gif" alt="Bamboo arm placing the 7 members of a Warren truss over a pit, from the shipped AssemblyPlanner plan" width="100%"></a>
 

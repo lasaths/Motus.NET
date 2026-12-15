@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Motus.Native;
@@ -7,14 +6,26 @@ namespace Motus.Native;
 /// <summary>Loads motus_native from NuGet runtimes/{rid}/native/ (Rhino Win/Mac, CI Linux).</summary>
 internal static class NativeLibraryBootstrap
 {
-    private static int _initialized;
+    private static readonly object InitializationLock = new();
+    private static volatile bool _initialized;
+    private static bool _resolverRegistered;
     private static IntPtr _loaded;
 
     internal static void EnsureResolver()
     {
-        if (Interlocked.Exchange(ref _initialized, 1) == 1) return;
-        NativeLibrary.SetDllImportResolver(typeof(NativeBindings).Assembly, Resolve);
-        TryPreload();
+        if (_initialized) return;
+        lock (InitializationLock)
+        {
+            if (_initialized) return;
+            if (!_resolverRegistered)
+            {
+                NativeLibrary.SetDllImportResolver(typeof(NativeBindings).Assembly, Resolve);
+                _resolverRegistered = true;
+            }
+            // Publish only after preload, so racing callers never observe a transient missing library.
+            TryPreload();
+            _initialized = true;
+        }
     }
 
     internal static bool IsLoaded => _loaded != IntPtr.Zero;
