@@ -28,3 +28,6 @@ tmp-*.csx
 # Generated Dark studio scenes and videos
 tools/studio/out/
 __pycache__/
+
+# Deformation video scratch output
+tools/video/deformation/out/
