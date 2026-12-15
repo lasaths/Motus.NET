@@ -94,6 +94,14 @@ public class LinearFrameReferenceTests
                 // One iteration: PyNite applies the weight on the undeformed geometry (linear analysis).
                 sol = frame.Solve(loads.Concat(res.GripLoads.Select(l => new MemberWrench(l.MemberId, l.T, l.Force.X, l.Force.Y, l.Force.Z, l.Moment.X, l.Moment.Y, l.Moment.Z))).ToList());
             }
+            else if (c.TryGetProperty("stages", out var st))
+            {
+                // Sequential self-weight per stage; the wrenches act on the final structure.
+                var stages = st.EnumerateArray().Select((m, i) => new AssemblyStage($"s{i}", m.EnumerateArray().Select(x => x.GetString()!).ToList())).ToList();
+                var staged = StagedFrame.Prepare(model, stages);
+                Assert.Equal(FrameStatus.Success, staged.Status);
+                sol = staged.Stage(stages.Count - 1).Solve(loads);
+            }
             else sol = frame.Solve(loads);
             Assert.Equal(FrameStatus.Success, frame.Status);
             foreach (var row in reference.Where(r => r[0] == id))

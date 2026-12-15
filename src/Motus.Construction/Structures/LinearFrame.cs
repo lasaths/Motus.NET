@@ -195,6 +195,8 @@ public sealed class FrameSolution
         return new MemberEndForces(EndF[first][..6], EndF[last][6..]);
     }
 
+    internal PreparedFrame Frame => frame;
+
     internal static double Norm(double x, double y, double z) => Math.Sqrt(x * x + y * y + z * z);
 }
 
@@ -233,6 +235,9 @@ public sealed class PreparedFrame
     readonly double[] springs;
     readonly bool[] reportDof;
     readonly int ne;
+    readonly string[] nodeKeys;
+    /// <summary>Locked-in state that replaces self-weight (a stage of a <see cref="StagedFrame"/>), or null.</summary>
+    readonly FrameSolution? lockedIn;
 
     PreparedFrame(FrameModel model)
     {
@@ -243,8 +248,10 @@ public sealed class PreparedFrame
         var (gx, gy, gz) = model.Gravity;
         if (!double.IsFinite(gx) || !double.IsFinite(gy) || !double.IsFinite(gz)) throw new ArgumentOutOfRangeException(nameof(model), "gravity must be finite");
 
+        var keys = new List<string>();
         foreach (var n in model.Nodes)
         {
+            keys.Add(n.Id);
             if (!double.IsFinite(n.X) || !double.IsFinite(n.Y) || !double.IsFinite(n.Z)) throw new ArgumentOutOfRangeException(nameof(model), $"node '{n.Id}' is not finite");
             if (!nodeIndex.TryAdd(n.Id, pos.Count)) throw new ArgumentException($"duplicate node '{n.Id}'", nameof(model));
             pos.Add((n.X, n.Y, n.Z));
@@ -263,6 +270,7 @@ public sealed class PreparedFrame
                 var t = (double)k / ne;
                 pos.Add((pos[a].X + t * (pos[b].X - pos[a].X), pos[a].Y + t * (pos[b].Y - pos[a].Y), pos[a].Z + t * (pos[b].Z - pos[a].Z)));
                 chain.Add(pos.Count - 1);
+                keys.Add($"{m.Id}#{k}");
             }
             chain.Add(b);
             var s = m.Section;
@@ -287,6 +295,7 @@ public sealed class PreparedFrame
             }
         }
 
+        nodeKeys = keys.ToArray();
         var n6 = pos.Count * 6;
         var fixedDof = new bool[n6];
         springs = new double[n6];
@@ -334,6 +343,23 @@ public sealed class PreparedFrame
         SelfWeight = SolveCore(Array.Empty<MemberWrench>(), _ => true);
     }
 
+    /// <summary>The same prepared structure with <paramref name="state"/> as its locked-in state (shares the factor).</summary>
+    PreparedFrame(PreparedFrame src, FrameSolution state)
+    {
+        nodeIndex = src.nodeIndex; memberIndex = src.memberIndex; pos = src.pos; elements = src.elements; map = src.map;
+        freeCount = src.freeCount; factor = src.factor; springs = src.springs; reportDof = src.reportDof; ne = src.ne;
+        nodeKeys = src.nodeKeys; Model = src.Model; Status = src.Status; Note = src.Note; MinPivotRatio = src.MinPivotRatio;
+        lockedIn = state.Frame == src ? new FrameSolution(this, state.U, new(state.Reactions), state.RelativeResidual, state.Ue, state.EndF, state.Points, state.Q)
+            : throw new ArgumentException("state belongs to another frame", nameof(state));
+        SelfWeight = lockedIn;
+    }
+
+    /// <summary>
+    /// A view of this frame whose "self-weight" state is <paramref name="state"/> (a solution of this frame).
+    /// <see cref="Solve"/> with self-weight then adds the new loads to that state. The factor is shared.
+    /// </summary>
+    internal PreparedFrame WithLockedIn(FrameSolution state) => new(this, state);
+
     /// <summary>Assemble and factorise <paramref name="model"/>. Invalid input throws; a mechanism gives <see cref="FrameStatus.Mechanism"/>.</summary>
     public static PreparedFrame Prepare(FrameModel model) => new(model);
 
@@ -349,7 +375,69 @@ public sealed class PreparedFrame
 
     /// <summary>Solve for <paramref name="loads"/>, plus self-weight when <paramref name="includeSelfWeight"/>. Reuses the factor.</summary>
     public FrameSolution Solve(IReadOnlyList<MemberWrench> loads, bool includeSelfWeight = true) =>
-        SolveCore(loads, includeSelfWeight ? _ => true : _ => false);
+        includeSelfWeight && lockedIn is not null ? Sum(lockedIn, SolveCore(loads, _ => false))
+        : SolveCore(loads, includeSelfWeight ? _ => true : _ => false);
+
+    /// <summary>Element-wise sum of two solutions of this frame (linear superposition).</summary>
+    internal FrameSolution Sum(FrameSolution a, FrameSolution b)
+    {
+        var n = elements.Count;
+        var u = new double[a.U.Length];
+        for (var i = 0; i < u.Length; i++) u[i] = a.U[i] + b.U[i];
+        var ue = new double[n][]; var ef = new double[n][];
+        var pts = new List<(double Xi, double[] F, double[] M)>?[n]; var q = new double[]?[n];
+        for (var e = 0; e < n; e++)
+        {
+            ue[e] = new double[12]; ef[e] = new double[12];
+            for (var i = 0; i < 12; i++) { ue[e][i] = a.Ue[e][i] + b.Ue[e][i]; ef[e][i] = a.EndF[e][i] + b.EndF[e][i]; }
+            if (a.Points[e] is not null || b.Points[e] is not null) pts[e] = (a.Points[e] ?? new()).Concat(b.Points[e] ?? new()).ToList();
+            if (a.Q[e] is not null || b.Q[e] is not null)
+                q[e] = Enumerable.Range(0, 3).Select(i => (a.Q[e]?[i] ?? 0) + (b.Q[e]?[i] ?? 0)).ToArray();
+        }
+        var r = new Dictionary<string, double[]>(StringComparer.Ordinal);
+        foreach (var src in new[] { a.Reactions, b.Reactions })
+            foreach (var (k, v) in src)
+            {
+                var t = r.TryGetValue(k, out var have) ? have : r[k] = new double[6];
+                for (var d = 0; d < 6; d++) t[d] += v[d];
+            }
+        return new FrameSolution(this, u, r, Math.Max(a.RelativeResidual, b.RelativeResidual), ue, ef, pts, q);
+    }
+
+    /// <summary>
+    /// <paramref name="s"/> (a solution of another frame on the same model nodes, for example an earlier stage) put onto
+    /// this frame by node and element keys. Nodes and elements that <paramref name="s"/> does not have get zero.
+    /// </summary>
+    internal FrameSolution MapFrom(FrameSolution s)
+    {
+        var src = s.Frame;
+        if (src.ne != ne) throw new ArgumentException("frames must use the same ElementsPerMember");
+        var srcNode = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < src.nodeKeys.Length; i++) srcNode[src.nodeKeys[i]] = i;
+        var u = new double[pos.Count * 6];
+        for (var i = 0; i < nodeKeys.Length; i++)
+            if (srcNode.TryGetValue(nodeKeys[i], out var j))
+                for (var d = 0; d < 6; d++) u[i * 6 + d] = s.U[j * 6 + d];
+        var n = elements.Count;
+        var ue = new double[n][]; var ef = new double[n][];
+        var pts = new List<(double Xi, double[] F, double[] M)>?[n]; var q = new double[]?[n];
+        for (var e = 0; e < n; e++) { ue[e] = new double[12]; ef[e] = new double[12]; }
+        foreach (var (id, first) in memberIndex)
+        {
+            if (!src.memberIndex.TryGetValue(id, out var sf)) continue;
+            for (var k = 0; k < ne; k++)
+            {
+                ue[first + k] = (double[])s.Ue[sf + k].Clone();
+                ef[first + k] = (double[])s.EndF[sf + k].Clone();
+                pts[first + k] = s.Points[sf + k]?.ToList();
+                q[first + k] = s.Q[sf + k];
+            }
+        }
+        var r = new Dictionary<string, double[]>(StringComparer.Ordinal);
+        foreach (var (k, v) in s.Reactions) if (nodeIndex.ContainsKey(k)) r[k] = (double[])v.Clone();
+        foreach (var sup in Model.Supports) if (!r.ContainsKey(sup.NodeId)) r[sup.NodeId] = new double[6];
+        return new FrameSolution(this, u, r, s.RelativeResidual, ue, ef, pts, q);
+    }
 
     /// <summary>Solve with the self-weight of only the members in <paramref name="selfWeightMembers"/>.</summary>
     internal FrameSolution Solve(IReadOnlyList<MemberWrench> loads, IReadOnlySet<string> selfWeightMembers) =>
