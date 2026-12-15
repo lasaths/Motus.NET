@@ -40,6 +40,10 @@ public sealed record CouplingOptions
     public double? MaxTranslationM { get; init; }
     /// <summary>Optional limit on the largest structure rotation (rad); null = no check.</summary>
     public double? MaxRotationRad { get; init; }
+    /// <summary>
+    /// Optional limit on the stress indicator |N|/A + |My|/Wy + |Mz|/Wz (Pa); null = no check. Needs section A or W values.
+    /// </summary>
+    public double? MaxStressPa { get; init; }
 }
 
 /// <summary>Result of one robot state on the flexible structure. Physical values only; no display scale.</summary>
@@ -164,6 +168,19 @@ public static partial class StructureMountedRobot
         {
             ok = false;
             diagnostics.Add($"rotation {solution.MaxRotationRad:E3} rad over the limit {maxR:E3} rad");
+        }
+        if (o.MaxStressPa is { } maxS)
+        {
+            if (double.IsNaN(solution.MaxStressPa))
+            {
+                ok = false;
+                diagnostics.Add("stress limit set, but no section has area or section modulus data");
+            }
+            else if (solution.MaxStressPa > maxS)
+            {
+                ok = false;
+                diagnostics.Add($"stress {solution.MaxStressPa / 1e6:F3} MPa in member '{solution.MaxStressMember}' over the limit {maxS / 1e6:F3} MPa");
+            }
         }
         return ok;
     }

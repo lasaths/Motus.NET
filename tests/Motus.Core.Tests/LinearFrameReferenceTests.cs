@@ -25,6 +25,30 @@ public class LinearFrameReferenceTests
         throw new FileNotFoundException(name);
     }
 
+    static readonly string[] Dofs = { "ux", "uy", "uz", "rx", "ry", "rz" };
+
+    /// <summary>Optional 4th member item: {"releaseA": "ry rz"} gives a connection with 0 on the named local DOFs.</summary>
+    static FrameEndConnection? Release(JsonElement member, string end)
+    {
+        if (member.GetArrayLength() < 4 || !member[3].TryGetProperty(end, out var r)) return null;
+        var names = r.GetString()!.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        double K(string n) => names.Contains(n) ? 0 : double.PositiveInfinity;
+        return new FrameEndConnection(K("ux"), K("uy"), K("uz"), K("rx"), K("ry"), K("rz"));
+    }
+
+    /// <summary>A node name (all DOFs fixed) or {"node", "fixed": "ux ...", "springs": {"uz": k}}.</summary>
+    static FrameSupport Support(JsonElement s)
+    {
+        if (s.ValueKind == JsonValueKind.String) return new FrameSupport(s.GetString()!);
+        var fixedNames = s.TryGetProperty("fixed", out var f) ? f.GetString()!.Split(' ', StringSplitOptions.RemoveEmptyEntries) : Array.Empty<string>();
+        var dofs = FrameDofs.None;
+        for (var d = 0; d < 6; d++) if (fixedNames.Contains(Dofs[d])) dofs |= (FrameDofs)(1 << d);
+        var springs = new double[6];
+        if (s.TryGetProperty("springs", out var sp))
+            foreach (var p in sp.EnumerateObject()) springs[Array.IndexOf(Dofs, p.Name)] = p.Value.GetDouble();
+        return new FrameSupport(s.GetProperty("node").GetString()!, dofs, springs);
+    }
+
     [Fact]
     public void Displacements_And_Reactions_Match_PyNite()
     {
@@ -43,9 +67,10 @@ public class LinearFrameReferenceTests
             double Num(JsonElement e, int i) => e[i].GetDouble();
             var model = new FrameModel(
                 c.GetProperty("nodes").EnumerateArray().Select(n => new FrameNode(Str(n, 0), Num(n, 1), Num(n, 2), Num(n, 3))).ToList(),
-                c.GetProperty("members").EnumerateArray().Select(m => new FrameMember(Str(m, 0), Str(m, 1), Str(m, 2), section)).ToList(),
-                c.GetProperty("supports").EnumerateArray().Select(n => new FrameSupport(n.GetString()!)).ToList(),
-                (g[0], g[1], g[2]), 10);   // 10 elements: grips at t = 0.3 and 0.7 fall on element nodes
+                c.GetProperty("members").EnumerateArray().Select(m => new FrameMember(Str(m, 0), Str(m, 1), Str(m, 2), section,
+                    Release(m, "releaseA"), Release(m, "releaseB"))).ToList(),
+                c.GetProperty("supports").EnumerateArray().Select(Support).ToList(),
+                (g[0], g[1], g[2]), 8);   // grips at t = 0.3 and 0.7 lie inside elements: exact through the in-element term
             var loads = c.GetProperty("wrenches").EnumerateArray()
                 .Select(w => new MemberWrench(Str(w, 0), Num(w, 1), Num(w, 2), Num(w, 3), Num(w, 4), Num(w, 5), Num(w, 6), Num(w, 7))).ToList();
             var frame = PreparedFrame.Prepare(model);
@@ -70,6 +95,7 @@ public class LinearFrameReferenceTests
                 sol = frame.Solve(loads.Concat(res.GripLoads.Select(l => new MemberWrench(l.MemberId, l.T, l.Force.X, l.Force.Y, l.Force.Z, l.Moment.X, l.Moment.Y, l.Moment.Z))).ToList());
             }
             else sol = frame.Solve(loads);
+            Assert.Equal(FrameStatus.Success, frame.Status);
             foreach (var row in reference.Where(r => r[0] == id))
             {
                 var expected = row.Skip(3).Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray();

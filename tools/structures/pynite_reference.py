@@ -64,12 +64,11 @@ def analyse(case, spec, active, weighted, with_loads):
         for k in range(len(chain) - 1):
             sub = name if len(chain) == 2 else f"{name}_{k}"
             m.add_member(sub, chain[k][1], chain[k + 1][1], "mat", "sec")
-            if k == 0 and rel.get("releaseA"):
-                r = rel["releaseA"].split()
-                m.def_releases(sub, *[d in r for d in DOFS], *[False] * 6)
-            if k == len(chain) - 2 and rel.get("releaseB"):
-                r = rel["releaseB"].split()
-                m.def_releases(sub, *[False] * 6, *[d in r for d in DOFS])
+            # One def_releases call per member: a second call replaces the first.
+            ra = rel.get("releaseA", "").split() if k == 0 else []
+            rb = rel.get("releaseB", "").split() if k == len(chain) - 2 else []
+            if ra or rb:
+                m.def_releases(sub, *[d in ra for d in DOFS], *[d in rb for d in DOFS])
             if name in weighted:
                 for axis, gv in zip(("FX", "FY", "FZ"), g):
                     if gv != 0:
@@ -124,7 +123,7 @@ def main():
             last = k == len(stages) - 1
             m = analyse(case, spec, active, set(added), with_loads=last)
             sups = [s if isinstance(s, str) else s["node"] for s in case["supports"]]
-            for name in case["outputs"] + sups:
+            for name in dict.fromkeys(case["outputs"] + sups):  # a node can be an output and a support
                 if name not in m.nodes:
                     continue
                 for kind in (["disp"] if name in case["outputs"] else []) + (["reaction"] if name in sups else []):

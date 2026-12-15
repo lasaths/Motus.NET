@@ -34,32 +34,69 @@ public sealed record FrameNode(string Id, double X, double Y, double Z);
 /// <param name="EIz">Bending stiffness about local z (N·m²): deflection along local y.</param>
 /// <param name="GJ">Torsional stiffness (N·m²).</param>
 /// <param name="MassPerMetre">Mass per length (kg/m) for self-weight; 0 = no self-weight.</param>
-public sealed record FrameSection(double EA, double EIy, double EIz, double GJ, double MassPerMetre)
+/// <param name="AreaM2">Optional area (m²) for the axial stress term; 0 = no axial term.</param>
+/// <param name="Wy">Optional elastic section modulus about local y (m³); 0 = no term.</param>
+/// <param name="Wz">Optional elastic section modulus about local z (m³); 0 = no term.</param>
+public sealed record FrameSection(double EA, double EIy, double EIz, double GJ, double MassPerMetre,
+    double AreaM2 = 0, double Wy = 0, double Wz = 0)
 {
-    /// <summary>Circular hollow tube (isotropic idealisation): A, I and J = 2I from the radii.</summary>
+    /// <summary>Circular hollow tube (isotropic idealisation): A, I, J = 2I and W = I / r from the radii.</summary>
     public static FrameSection Tube(double youngPa, double shearPa, double densityKgM3, double outerRadiusM, double wallM)
     {
         if (!(outerRadiusM > 0) || !(wallM > 0)) throw new ArgumentOutOfRangeException(nameof(outerRadiusM), "radius and wall must be positive");
         var ri = Math.Max(0, outerRadiusM - wallM);
         var a = Math.PI * (outerRadiusM * outerRadiusM - ri * ri);
         var i = Math.PI / 4 * (Math.Pow(outerRadiusM, 4) - Math.Pow(ri, 4));
-        return new FrameSection(youngPa * a, youngPa * i, youngPa * i, shearPa * 2 * i, densityKgM3 * a);
+        return new FrameSection(youngPa * a, youngPa * i, youngPa * i, shearPa * 2 * i, densityKgM3 * a, a, i / outerRadiusM, i / outerRadiusM);
     }
+
+    /// <summary>True when at least one stress term (A, Wy or Wz) is set.</summary>
+    public bool HasStressData => AreaM2 > 0 || Wy > 0 || Wz > 0;
 
     internal void Validate(string member)
     {
         foreach (var (v, n) in new[] { (EA, nameof(EA)), (EIy, nameof(EIy)), (EIz, nameof(EIz)), (GJ, nameof(GJ)) })
             if (!(v > 0) || !double.IsFinite(v)) throw new ArgumentOutOfRangeException(n, $"member '{member}': {n} must be positive and finite");
-        if (!(MassPerMetre >= 0) || !double.IsFinite(MassPerMetre))
-            throw new ArgumentOutOfRangeException(nameof(MassPerMetre), $"member '{member}': mass per metre must be non-negative and finite");
+        foreach (var (v, n) in new[] { (MassPerMetre, nameof(MassPerMetre)), (AreaM2, nameof(AreaM2)), (Wy, nameof(Wy)), (Wz, nameof(Wz)) })
+            if (!(v >= 0) || !double.IsFinite(v)) throw new ArgumentOutOfRangeException(n, $"member '{member}': {n} must be non-negative and finite");
     }
 }
 
-/// <summary>Straight member from <paramref name="NodeA"/> to <paramref name="NodeB"/>, rigidly connected at both ends.</summary>
-public sealed record FrameMember(string Id, string NodeA, string NodeB, FrameSection Section);
+/// <summary>
+/// Connection of a member end to its node, per DOF in the member local axes (x along the member):
+/// <see cref="double.PositiveInfinity"/> = rigid, 0 = released, a finite value = spring (N/m or N·m/rad).
+/// </summary>
+public sealed record FrameEndConnection(
+    double Ux = double.PositiveInfinity, double Uy = double.PositiveInfinity, double Uz = double.PositiveInfinity,
+    double Rx = double.PositiveInfinity, double Ry = double.PositiveInfinity, double Rz = double.PositiveInfinity)
+{
+    /// <summary>All six DOFs rigid (the same as no connection).</summary>
+    public static FrameEndConnection Rigid { get; } = new();
+    /// <summary>Bending moments released (Ry = Rz = 0). Translations and torsion stay rigid.</summary>
+    public static FrameEndConnection Pinned { get; } = new(Ry: 0, Rz: 0);
+    /// <summary>Rotational springs on both bending axes (N·m/rad).</summary>
+    public static FrameEndConnection BendingSprings(double kRy, double kRz) => new(Ry: kRy, Rz: kRz);
 
-/// <summary>Support: the <paramref name="Fixed"/> DOFs of the node are held at zero.</summary>
-public sealed record FrameSupport(string NodeId, FrameDofs Fixed = FrameDofs.All);
+    internal double this[int d] => d switch { 0 => Ux, 1 => Uy, 2 => Uz, 3 => Rx, 4 => Ry, _ => Rz };
+
+    internal void Validate(string member)
+    {
+        for (var d = 0; d < 6; d++)
+            if (!(this[d] >= 0)) throw new ArgumentOutOfRangeException(nameof(FrameMember), $"member '{member}': connection stiffness must be 0, positive or +infinity");
+    }
+}
+
+/// <summary>
+/// Straight member from <paramref name="NodeA"/> to <paramref name="NodeB"/>. A null end connection is rigid.
+/// </summary>
+public sealed record FrameMember(string Id, string NodeA, string NodeB, FrameSection Section,
+    FrameEndConnection? EndA = null, FrameEndConnection? EndB = null);
+
+/// <summary>
+/// Support: the <paramref name="Fixed"/> DOFs of the node are held at zero. <paramref name="Springs"/> (optional, six values
+/// in global axes: N/m for ux..uz, N·m/rad for rx..rz) adds a grounded spring on each DOF that is not fixed.
+/// </summary>
+public sealed record FrameSupport(string NodeId, FrameDofs Fixed = FrameDofs.All, double[]? Springs = null);
 
 /// <summary>
 /// Reference (undeformed) frame model. Gravity is a vector in the model axes (m/s²), for example (0, 0, −9.81) for Z-up.
@@ -85,16 +122,39 @@ public sealed record MemberPoint(
     (double X, double Y, double Z) Displacement,
     (double X, double Y, double Z) Rotation);
 
-/// <summary>Displacement field of one load case on a <see cref="PreparedFrame"/>. The reference model does not change.</summary>
+
+/// <summary>Section forces of a member at its two ends, in the member local axes (force on the member from the node).</summary>
+/// <param name="EndA">Fx, Fy, Fz (N), Mx, My, Mz (N·m) at NodeA.</param>
+/// <param name="EndB">The same at NodeB.</param>
+public sealed record MemberEndForces(double[] EndA, double[] EndB);
+
+/// <summary>
+/// Displacement field of one load case on a <see cref="PreparedFrame"/>. The reference model does not change.
+/// Inside an element the field is exact for Euler–Bernoulli beams: end interpolation plus the clamped response to the
+/// loads inside that element.
+/// </summary>
 public sealed class FrameSolution
 {
     readonly PreparedFrame frame;
     internal readonly double[] U;
+    /// <summary>Per element: element-side end displacements, local axes (12).</summary>
+    internal readonly double[][] Ue;
+    /// <summary>Per element: end forces on the element, local axes (12).</summary>
+    internal readonly double[][] EndF;
+    /// <summary>Per element: point loads inside the element (ξ, local force, local moment), or null.</summary>
+    internal readonly List<(double Xi, double[] F, double[] M)>?[] Points;
+    /// <summary>Per element: uniform load (local, N/m), or null.</summary>
+    internal readonly double[]?[] Q;
 
-    internal FrameSolution(PreparedFrame frame, double[] u, Dictionary<string, double[]> reactions, double residual)
+    internal FrameSolution(PreparedFrame frame, double[] u, Dictionary<string, double[]> reactions, double residual,
+        double[][] ue, double[][] endF, List<(double Xi, double[] F, double[] M)>?[] points, double[]?[] q)
     {
         this.frame = frame;
         U = u;
+        Ue = ue;
+        EndF = endF;
+        Points = points;
+        Q = q;
         Reactions = reactions;
         RelativeResidual = residual;
         for (var i = 0; i < u.Length / 6; i++)
@@ -102,22 +162,37 @@ public sealed class FrameSolution
             MaxTranslationM = Math.Max(MaxTranslationM, Norm(u[i * 6], u[i * 6 + 1], u[i * 6 + 2]));
             MaxRotationRad = Math.Max(MaxRotationRad, Norm(u[i * 6 + 3], u[i * 6 + 4], u[i * 6 + 5]));
         }
+        (MaxStressPa, MaxStressMember) = frame.MaxStress(this);
     }
 
     /// <summary>Largest node translation (m) over all element nodes.</summary>
     public double MaxTranslationM { get; }
     /// <summary>Largest node rotation (rad) over all element nodes.</summary>
     public double MaxRotationRad { get; }
-    /// <summary>Support reactions by node id: Fx, Fy, Fz (N), Mx, My, Mz (N·m) in global axes; 0 on free DOFs.</summary>
+    /// <summary>Support reactions by node id: Fx, Fy, Fz (N), Mx, My, Mz (N·m) in global axes, on fixed and spring DOFs; 0 on free DOFs.</summary>
     public IReadOnlyDictionary<string, double[]> Reactions { get; }
     /// <summary>|K u − f| / |f| on the free DOFs (0 when there is no load).</summary>
     public double RelativeResidual { get; }
+    /// <summary>
+    /// Largest stress indicator |N|/A + |My|/Wy + |Mz|/Wz (Pa) at element ends, element mid-points and point loads.
+    /// NaN when no section has stress data.
+    /// </summary>
+    public double MaxStressPa { get; }
+    /// <summary>Member with <see cref="MaxStressPa"/>, or null.</summary>
+    public string? MaxStressMember { get; }
 
     /// <summary>Translation (m) and rotation (rad) of a model node.</summary>
     public (double X, double Y, double Z, double Rx, double Ry, double Rz) Node(string nodeId)
     {
         var i = frame.NodeIndex(nodeId) * 6;
         return (U[i], U[i + 1], U[i + 2], U[i + 3], U[i + 4], U[i + 5]);
+    }
+
+    /// <summary>End forces of <paramref name="memberId"/> (member local axes, force on the member).</summary>
+    public MemberEndForces EndForces(string memberId)
+    {
+        var (first, last) = frame.MemberElements(memberId);
+        return new MemberEndForces(EndF[first][..6], EndF[last][6..]);
     }
 
     internal static double Norm(double x, double y, double z) => Math.Sqrt(x * x + y * y + z * z);
@@ -127,19 +202,36 @@ public sealed class FrameSolution
 /// Linear elastic 3D Euler–Bernoulli frame, prepared once: DOF map, element matrices, Cholesky factor and the
 /// self-weight solution. <see cref="Solve"/> reuses the factor for every new load case, so a new robot state does not
 /// rebuild the stiffness. Self-weight uses consistent equivalent nodal loads. A <see cref="MemberWrench"/> is mapped to
-/// the element nodes by the transpose of the element interpolation (energy-consistent). Small displacements and
-/// rotations, rigid connections, no buckling.
+/// the element nodes by the transpose of the element interpolation (energy-consistent). Member end connections
+/// (releases and springs) are statically condensed into the end elements. Support springs add to the diagonal.
+/// Small displacements and rotations, no shear deformation, no buckling.
 /// </summary>
 public sealed class PreparedFrame
 {
+    sealed class Elem
+    {
+        public int A, B, Member;
+        public double L, EA, EIy, EIz, GJ;
+        public FrameSection Section = null!;
+        public double[,] T = null!;      // 12×12 rotation, global → local
+        public double[,] Kl = null!;     // element-side local stiffness
+        public double[,] Kc = null!;     // node-side local stiffness (condensed)
+        public double[,] Kg = null!;     // node-side global stiffness
+        public double[]? SelfQ;          // local uniform self-weight load
+        public double[]? SelfFe;         // element-side equivalent self-weight load
+        public int[]? Idx;               // element-side DOF → augmented index (null = rigid ends)
+        public double[,]? AiiInv, Ain, P; // condensation data, P = A_ni A_ii⁻¹
+    }
+
     readonly Dictionary<string, int> nodeIndex = new(StringComparer.Ordinal);
     readonly Dictionary<string, int> memberIndex = new(StringComparer.Ordinal);
     readonly List<(double X, double Y, double Z)> pos = new();
-    readonly List<(int A, int B, double[,] K, double[,] T, double[,] Kg, double L)> elements = new();
+    readonly List<Elem> elements = new();
     readonly int[] map;
     readonly int freeCount;
     readonly double[,]? factor;
-    readonly double[] selfWeightLoad;
+    readonly double[] springs;
+    readonly bool[] reportDof;
     readonly int ne;
 
     PreparedFrame(FrameModel model)
@@ -157,10 +249,13 @@ public sealed class PreparedFrame
             if (!nodeIndex.TryAdd(n.Id, pos.Count)) throw new ArgumentException($"duplicate node '{n.Id}'", nameof(model));
             pos.Add((n.X, n.Y, n.Z));
         }
-        foreach (var m in model.Members)
+        for (var mi = 0; mi < model.Members.Count; mi++)
         {
+            var m = model.Members[mi];
             if (!memberIndex.TryAdd(m.Id, elements.Count)) throw new ArgumentException($"duplicate member '{m.Id}'", nameof(model));
             m.Section.Validate(m.Id);
+            m.EndA?.Validate(m.Id);
+            m.EndB?.Validate(m.Id);
             int a = NodeIndex(m.NodeA), b = NodeIndex(m.NodeB);
             var chain = new List<int> { a };
             for (var k = 1; k < ne; k++)
@@ -174,38 +269,41 @@ public sealed class PreparedFrame
             for (var k = 0; k < ne; k++)
             {
                 var (kl, T, L) = FrameKernel.Element(pos[chain[k]], pos[chain[k + 1]], s.EA, s.EIy, s.EIz, s.GJ);
-                elements.Add((chain[k], chain[k + 1], kl, T, FrameKernel.Multiply(FrameKernel.Transpose(T), FrameKernel.Multiply(kl, T)), L));
+                var e = new Elem { A = chain[k], B = chain[k + 1], Member = mi, L = L, EA = s.EA, EIy = s.EIy, EIz = s.EIz, GJ = s.GJ, Section = s, T = T, Kl = kl };
+                Condense(e, k == 0 ? m.EndA : null, k == ne - 1 ? m.EndB : null, m.Id);
+                e.Kg = FrameKernel.Multiply(FrameKernel.Transpose(T), FrameKernel.Multiply(e.Kc, T));
+                if (s.MassPerMetre > 0)
+                {
+                    var ql = Rotate(T, s.MassPerMetre * gx, s.MassPerMetre * gy, s.MassPerMetre * gz);
+                    double h = L / 2, m12 = L * L / 12;
+                    var fl = new double[12];
+                    fl[0] = fl[6] = ql[0] * h;
+                    fl[1] = fl[7] = ql[1] * h; fl[5] = ql[1] * m12; fl[11] = -ql[1] * m12;
+                    fl[2] = fl[8] = ql[2] * h; fl[4] = -ql[2] * m12; fl[10] = ql[2] * m12;
+                    e.SelfQ = ql;
+                    e.SelfFe = fl;
+                }
+                elements.Add(e);
             }
         }
 
         var n6 = pos.Count * 6;
         var fixedDof = new bool[n6];
+        springs = new double[n6];
+        reportDof = new bool[n6];
         foreach (var sup in model.Supports)
         {
             var i = NodeIndex(sup.NodeId);
-            for (var d = 0; d < 6; d++) if (((int)sup.Fixed & (1 << d)) != 0) fixedDof[i * 6 + d] = true;
+            if (sup.Springs is { } sp && (sp.Length != 6 || sp.Any(v => !(v >= 0) || !double.IsFinite(v))))
+                throw new ArgumentException($"support '{sup.NodeId}': springs must be six non-negative finite values", nameof(model));
+            for (var d = 0; d < 6; d++)
+            {
+                if (((int)sup.Fixed & (1 << d)) != 0) { fixedDof[i * 6 + d] = true; reportDof[i * 6 + d] = true; }
+                else if (sup.Springs is { } k && k[d] > 0) { springs[i * 6 + d] += k[d]; reportDof[i * 6 + d] = true; }
+            }
         }
         map = new int[n6];
         for (var d = 0; d < n6; d++) map[d] = fixedDof[d] ? -1 : freeCount++;
-
-        // Consistent self-weight: uniform load q = (mass per metre) g on each element.
-        selfWeightLoad = new double[n6];
-        for (var mi = 0; mi < model.Members.Count; mi++)
-        {
-            var mpm = model.Members[mi].Section.MassPerMetre;
-            if (mpm == 0) continue;
-            for (var k = 0; k < ne; k++)
-            {
-                var e = elements[mi * ne + k];
-                var ql = Rotate(e.T, mpm * gx, mpm * gy, mpm * gz);
-                double L = e.L, h = L / 2, m12 = L * L / 12;
-                var fl = new double[12];
-                fl[0] = fl[6] = ql[0] * h;
-                fl[1] = fl[7] = ql[1] * h; fl[5] = ql[1] * m12; fl[11] = -ql[1] * m12;
-                fl[2] = fl[8] = ql[2] * h; fl[4] = -ql[2] * m12; fl[10] = ql[2] * m12;
-                Scatter(selfWeightLoad, e.A, e.B, FrameKernel.MultiplyTransposeVec(e.T, fl));
-            }
-        }
 
         var K = new double[freeCount, freeCount];
         foreach (var e in elements)
@@ -219,6 +317,7 @@ public sealed class PreparedFrame
                     if (gc >= 0) K[gr, gc] += e.Kg[r, c];
                 }
             }
+        for (var d = 0; d < n6; d++) if (map[d] >= 0) K[map[d], map[d]] += springs[d];
         // Pivot check against each DOF's own diagonal term, so translation and rotation units do not mix.
         var bad = FrameKernel.Cholesky(K, (_, diag) => 1e-10 * Math.Abs(diag), out var minRatio);
         MinPivotRatio = minRatio;
@@ -232,7 +331,7 @@ public sealed class PreparedFrame
         factor = K;
         Status = FrameStatus.Success;
         Note = "ok";
-        SelfWeight = SolveLoad(selfWeightLoad);
+        SelfWeight = SolveCore(Array.Empty<MemberWrench>(), _ => true);
     }
 
     /// <summary>Assemble and factorise <paramref name="model"/>. Invalid input throws; a mechanism gives <see cref="FrameStatus.Mechanism"/>.</summary>
@@ -249,32 +348,22 @@ public sealed class PreparedFrame
     public int ElementNodeCount => pos.Count;
 
     /// <summary>Solve for <paramref name="loads"/>, plus self-weight when <paramref name="includeSelfWeight"/>. Reuses the factor.</summary>
-    public FrameSolution Solve(IReadOnlyList<MemberWrench> loads, bool includeSelfWeight = true)
-    {
-        ArgumentNullException.ThrowIfNull(loads);
-        if (factor is null) throw new InvalidOperationException(Note);
-        var f = includeSelfWeight ? (double[])selfWeightLoad.Clone() : new double[selfWeightLoad.Length];
-        foreach (var w in loads) AddWrench(f, w);
-        return SolveLoad(f);
-    }
+    public FrameSolution Solve(IReadOnlyList<MemberWrench> loads, bool includeSelfWeight = true) =>
+        SolveCore(loads, includeSelfWeight ? _ => true : _ => false);
+
+    /// <summary>Solve with the self-weight of only the members in <paramref name="selfWeightMembers"/>.</summary>
+    internal FrameSolution Solve(IReadOnlyList<MemberWrench> loads, IReadOnlySet<string> selfWeightMembers) =>
+        SolveCore(loads, mi => selfWeightMembers.Contains(Model.Members[mi].Id));
 
     /// <summary>Reference and deformed point and frame on <paramref name="memberId"/> at parameter <paramref name="t"/> (0..1).</summary>
     public MemberPoint EvaluateMember(FrameSolution solution, string memberId, double t)
     {
         ArgumentNullException.ThrowIfNull(solution);
-        var (e, xi) = Locate(memberId, t);
-        var ue = new double[12];
-        for (var d = 0; d < 6; d++) { ue[d] = solution.U[e.A * 6 + d]; ue[6 + d] = solution.U[e.B * 6 + d]; }
-        var ul = FrameKernel.MultiplyVec(e.T, ue);
-        var (n, dn) = Shape(xi, e.L);
-        double ux = 0, uy = 0, uz = 0, rx = 0, ry = 0, rz = 0;
-        for (var i = 0; i < 12; i++)
-        {
-            ux += n[0, i] * ul[i]; uy += n[1, i] * ul[i]; uz += n[2, i] * ul[i];
-            rx += dn[0, i] * ul[i]; ry += dn[1, i] * ul[i]; rz += dn[2, i] * ul[i];
-        }
-        var dg = RotateBack(e.T, ux, uy, uz);
-        var rg = RotateBack(e.T, rx, ry, rz);
+        var (ei, xi) = Locate(memberId, t);
+        var e = elements[ei];
+        var l = LocalField(solution, ei, xi);
+        var dg = RotateBack(e.T, l[0], l[1], l[2]);
+        var rg = RotateBack(e.T, l[3], l[4], l[5]);
         var p = pos[e.A]; var q = pos[e.B];
         double ox = p.X + xi * (q.X - p.X), oy = p.Y + xi * (q.Y - p.Y), oz = p.Z + xi * (q.Z - p.Z);
         var reference = new double[16];
@@ -287,30 +376,300 @@ public sealed class PreparedFrame
         return new MemberPoint(reference, deformed, (dg[0], dg[1], dg[2]), (rg[0], rg[1], rg[2]));
     }
 
+    /// <summary>Local u, v, w, θx, θy, θz at ξ of element <paramref name="ei"/>: end interpolation plus clamped in-element response.</summary>
+    double[] LocalField(FrameSolution s, int ei, double xi)
+    {
+        var e = elements[ei];
+        var ul = s.Ue[ei];
+        var (n, dn) = Shape(xi, e.L);
+        var o = new double[6];
+        for (var i = 0; i < 12; i++)
+        {
+            o[0] += n[0, i] * ul[i]; o[1] += n[1, i] * ul[i]; o[2] += n[2, i] * ul[i];
+            o[3] += dn[0, i] * ul[i]; o[4] += dn[1, i] * ul[i]; o[5] += dn[2, i] * ul[i];
+        }
+        var x = xi * e.L;
+        if (s.Points[ei] is { } pts)
+            foreach (var (pxi, f, m) in pts) ClampedPoint(e, pxi * e.L, f, m, x, o);
+        if (s.Q[ei] is { } q) ClampedUniform(e, q, x, o);
+        return o;
+    }
+
+    /// <summary>Clamped–clamped response at x to a point force f and moment m (local) at a: exact for two Hermite segments.</summary>
+    static void ClampedPoint(Elem e, double a, double[] f, double[] m, double x, double[] o)
+    {
+        double L = e.L, b = L - a;
+        if (a <= 1e-12 * L || b <= 1e-12 * L) return;
+        double ua = f[0] / (e.EA / a + e.EA / b), ta = m[0] / (e.GJ / a + e.GJ / b);
+        o[0] += x <= a ? ua * x / a : ua * (L - x) / b;
+        o[3] += x <= a ? ta * x / a : ta * (L - x) / b;
+        var (v, sv) = Bend(e.EIz, a, b, f[1], m[2], x);
+        o[1] += v; o[5] += sv;
+        // w plane: the slope is w′ = −θy, so the load conjugate to w′ is −my.
+        var (w, sw) = Bend(e.EIy, a, b, f[2], -m[1], x);
+        o[2] += w; o[4] -= sw;
+    }
+
+    static (double V, double S) Bend(double ei, double a, double b, double p, double m, double x)
+    {
+        double k11 = 12 * ei / (a * a * a) + 12 * ei / (b * b * b);
+        double k12 = -6 * ei / (a * a) + 6 * ei / (b * b);
+        double k22 = 4 * ei / a + 4 * ei / b;
+        var det = k11 * k22 - k12 * k12;
+        double v = (p * k22 - m * k12) / det, t = (k11 * m - k12 * p) / det;
+        if (x <= a)
+        {
+            var z = x / a;
+            double h3 = 3 * z * z - 2 * z * z * z, h4 = -z * z + z * z * z, d3 = (6 * z - 6 * z * z) / a, d4 = -2 * z + 3 * z * z;
+            return (h3 * v + a * h4 * t, d3 * v + d4 * t);
+        }
+        else
+        {
+            var z = (x - a) / b;
+            double h1 = 1 - 3 * z * z + 2 * z * z * z, h2 = z - 2 * z * z + z * z * z, d1 = (-6 * z + 6 * z * z) / b, d2 = 1 - 4 * z + 3 * z * z;
+            return (h1 * v + b * h2 * t, d1 * v + d2 * t);
+        }
+    }
+
+    static void ClampedUniform(Elem e, double[] q, double x, double[] o)
+    {
+        var L = e.L;
+        double c2 = x * x * (L - x) * (L - x) / 24, c1 = x * (L - x) * (L - 2 * x) / 12;
+        o[0] += q[0] * x * (L - x) / (2 * e.EA);
+        o[1] += q[1] * c2 / e.EIz; o[5] += q[1] * c1 / e.EIz;
+        o[2] += q[2] * c2 / e.EIy; o[4] -= q[2] * c1 / e.EIy;
+    }
+
     internal int NodeIndex(string id) =>
         nodeIndex.TryGetValue(id, out var i) ? i : throw new ArgumentException($"unknown node '{id}'");
 
-    (( int A, int B, double[,] K, double[,] T, double[,] Kg, double L) E, double Xi) Locate(string memberId, double t)
+    internal (int First, int Last) MemberElements(string memberId) =>
+        memberIndex.TryGetValue(memberId, out var first) ? (first, first + ne - 1) : throw new ArgumentException($"unknown member '{memberId}'");
+
+    (int Ei, double Xi) Locate(string memberId, double t)
     {
-        if (!memberIndex.TryGetValue(memberId, out var first)) throw new ArgumentException($"unknown member '{memberId}'");
+        var (first, _) = MemberElements(memberId);
         if (!(t >= 0 && t <= 1)) throw new ArgumentOutOfRangeException(nameof(t), "member parameter must be in 0..1");
         var k = Math.Min((int)Math.Floor(t * ne), ne - 1);
-        return (elements[first + k], t * ne - k);
+        return (first + k, t * ne - k);
     }
 
-    void AddWrench(double[] f, MemberWrench w)
+    /// <summary>
+    /// Static condensation of the end connections. Augmented DOFs: 12 node-side local DOFs, then one element-side DOF for
+    /// each connection DOF that is not rigid. K_c = A_nn − A_ni A_ii⁻¹ A_in.
+    /// </summary>
+    static void Condense(Elem e, FrameEndConnection? endA, FrameEndConnection? endB, string memberId)
     {
-        foreach (var v in new[] { w.Fx, w.Fy, w.Fz, w.Mx, w.My, w.Mz })
-            if (!double.IsFinite(v)) throw new ArgumentOutOfRangeException(nameof(w), $"wrench on '{w.MemberId}' is not finite");
-        var (e, xi) = Locate(w.MemberId, w.T);
-        var fl = Rotate(e.T, w.Fx, w.Fy, w.Fz);
-        var ml = Rotate(e.T, w.Mx, w.My, w.Mz);
-        // Element load = Bᵀ w, with B the interpolation of EvaluateMember (rows: u, v, w and θx, θy, θz).
-        var (n, dn) = Shape(xi, e.L);
-        var le = new double[12];
-        for (var i = 0; i < 12; i++)
-            le[i] = n[0, i] * fl[0] + n[1, i] * fl[1] + n[2, i] * fl[2] + dn[0, i] * ml[0] + dn[1, i] * ml[1] + dn[2, i] * ml[2];
-        Scatter(f, e.A, e.B, FrameKernel.MultiplyTransposeVec(e.T, le));
+        var idx = new int[12];
+        var stiff = new List<double>();
+        for (var j = 0; j < 12; j++)
+        {
+            var c = j < 6 ? endA : endB;
+            var s = c?[j % 6] ?? double.PositiveInfinity;
+            if (double.IsPositiveInfinity(s)) idx[j] = j;
+            else { idx[j] = 12 + stiff.Count; stiff.Add(s); }
+        }
+        var m = stiff.Count;
+        if (m == 0) { e.Kc = e.Kl; return; }
+        var A = new double[12 + m, 12 + m];
+        for (var r = 0; r < 12; r++) for (var c = 0; c < 12; c++) A[idx[r], idx[c]] += e.Kl[r, c];
+        for (var j = 0; j < 12; j++)
+        {
+            if (idx[j] < 12) continue;
+            var s = stiff[idx[j] - 12];
+            A[j, j] += s; A[idx[j], idx[j]] += s; A[j, idx[j]] -= s; A[idx[j], j] -= s;
+        }
+        var aii = new double[m, m];
+        var ain = new double[m, 12];
+        var ani = new double[12, m];
+        for (var r = 0; r < m; r++)
+        {
+            for (var c = 0; c < m; c++) aii[r, c] = A[12 + r, 12 + c];
+            for (var c = 0; c < 12; c++) { ain[r, c] = A[12 + r, c]; ani[c, r] = A[c, 12 + r]; }
+        }
+        var inv = new double[m, m];
+        for (var c = 0; c < m; c++)
+        {
+            var col = new double[m];
+            col[c] = 1;
+            var x = FrameKernel.SolveDense((double[,])aii.Clone(), col)
+                ?? throw new ArgumentException($"member '{memberId}': the end connections leave the member unstable (for example torsion released at both ends)");
+            for (var r = 0; r < m; r++) inv[r, c] = x[r];
+        }
+        var p = FrameKernel.Multiply(ani, inv);
+        var pa = FrameKernel.Multiply(p, ain);
+        var kc = new double[12, 12];
+        for (var r = 0; r < 12; r++) for (var c = 0; c < 12; c++) kc[r, c] = A[r, c] - pa[r, c];
+        e.Kc = kc; e.Idx = idx; e.AiiInv = inv; e.Ain = ain; e.P = p;
+    }
+
+    /// <summary>Node-side equivalent load of an element-side load vector.</summary>
+    static double[] CondenseLoad(Elem e, double[] fe)
+    {
+        if (e.Idx is null) return fe;
+        var m = e.AiiInv!.GetLength(0);
+        var fa = new double[12 + m];
+        for (var j = 0; j < 12; j++) fa[e.Idx[j]] += fe[j];
+        var fc = new double[12];
+        for (var r = 0; r < 12; r++)
+        {
+            var s = fa[r];
+            for (var c = 0; c < m; c++) s -= e.P![r, c] * fa[12 + c];
+            fc[r] = s;
+        }
+        return fc;
+    }
+
+    /// <summary>Element-side end displacements from node-side local displacements.</summary>
+    static double[] Recover(Elem e, double[] un, double[]? fe)
+    {
+        if (e.Idx is null) return un;
+        var m = e.AiiInv!.GetLength(0);
+        var fi = new double[m];
+        if (fe is not null) for (var j = 0; j < 12; j++) if (e.Idx[j] >= 12) fi[e.Idx[j] - 12] += fe[j];
+        var rhs = new double[m];
+        for (var r = 0; r < m; r++)
+        {
+            var s = fi[r];
+            for (var c = 0; c < 12; c++) s -= e.Ain![r, c] * un[c];
+            rhs[r] = s;
+        }
+        var ui = FrameKernel.MultiplyVec(e.AiiInv, rhs);
+        var ue = new double[12];
+        for (var j = 0; j < 12; j++) ue[j] = e.Idx[j] < 12 ? un[e.Idx[j]] : ui[e.Idx[j] - 12];
+        return ue;
+    }
+
+    FrameSolution SolveCore(IReadOnlyList<MemberWrench> loads, Func<int, bool> selfWeightOf)
+    {
+        ArgumentNullException.ThrowIfNull(loads);
+        if (factor is null) throw new InvalidOperationException(Note);
+        var count = elements.Count;
+        var fe = new double[]?[count];
+        var pts = new List<(double Xi, double[] F, double[] M)>?[count];
+        var q = new double[]?[count];
+        for (var ei = 0; ei < count; ei++)
+        {
+            var e = elements[ei];
+            if (e.SelfFe is null || !selfWeightOf(e.Member)) continue;
+            fe[ei] = (double[])e.SelfFe.Clone();
+            q[ei] = e.SelfQ;
+        }
+        foreach (var w in loads)
+        {
+            foreach (var v in new[] { w.Fx, w.Fy, w.Fz, w.Mx, w.My, w.Mz })
+                if (!double.IsFinite(v)) throw new ArgumentOutOfRangeException(nameof(loads), $"wrench on '{w.MemberId}' is not finite");
+            var (ei, xi) = Locate(w.MemberId, w.T);
+            var e = elements[ei];
+            var fl = Rotate(e.T, w.Fx, w.Fy, w.Fz);
+            var ml = Rotate(e.T, w.Mx, w.My, w.Mz);
+            // Element load = Bᵀ w, with B the end interpolation (rows: u, v, w and θx, θy, θz).
+            var (n, dn) = Shape(xi, e.L);
+            var le = fe[ei] ??= new double[12];
+            for (var i = 0; i < 12; i++)
+                le[i] += n[0, i] * fl[0] + n[1, i] * fl[1] + n[2, i] * fl[2] + dn[0, i] * ml[0] + dn[1, i] * ml[1] + dn[2, i] * ml[2];
+            (pts[ei] ??= new()).Add((xi, fl, ml));
+        }
+
+        var n6 = pos.Count * 6;
+        var f = new double[n6];
+        var fc = new double[]?[count];
+        for (var ei = 0; ei < count; ei++)
+        {
+            if (fe[ei] is not { } l) continue;
+            fc[ei] = CondenseLoad(elements[ei], l);
+            Scatter(f, elements[ei].A, elements[ei].B, FrameKernel.MultiplyTransposeVec(elements[ei].T, fc[ei]!));
+        }
+        var ff = new double[freeCount];
+        for (var d = 0; d < n6; d++) if (map[d] >= 0) ff[map[d]] = f[d];
+        var uf = FrameKernel.Solve(factor, ff);
+        var u = new double[n6];
+        for (var d = 0; d < n6; d++) if (map[d] >= 0) u[d] = uf[map[d]];
+
+        // r = K_elements u − f: reactions on fixed and spring DOFs; with the spring term, the residual on free DOFs.
+        var r = new double[n6];
+        var ue = new double[count][];
+        var endF = new double[count][];
+        for (var ei = 0; ei < count; ei++)
+        {
+            var e = elements[ei];
+            var ug = new double[12];
+            for (var d = 0; d < 6; d++) { ug[d] = u[e.A * 6 + d]; ug[6 + d] = u[e.B * 6 + d]; }
+            var un = FrameKernel.MultiplyVec(e.T, ug);
+            var rn = FrameKernel.MultiplyVec(e.Kc, un);
+            if (fc[ei] is { } c) for (var i = 0; i < 12; i++) rn[i] -= c[i];
+            Scatter(r, e.A, e.B, FrameKernel.MultiplyTransposeVec(e.T, rn));
+            ue[ei] = Recover(e, un, fe[ei]);
+            var ef = FrameKernel.MultiplyVec(e.Kl, ue[ei]);
+            if (fe[ei] is { } l) for (var i = 0; i < 12; i++) ef[i] -= l[i];
+            endF[ei] = ef;
+        }
+        double res = 0, fn = 0;
+        for (var d = 0; d < n6; d++)
+        {
+            if (map[d] < 0) continue;
+            var rd = r[d] + springs[d] * u[d];
+            res += rd * rd; fn += f[d] * f[d];
+        }
+        var reactions = new Dictionary<string, double[]>(StringComparer.Ordinal);
+        foreach (var sup in Model.Supports)
+        {
+            var i = NodeIndex(sup.NodeId);
+            var rv = reactions.TryGetValue(sup.NodeId, out var have) ? have : reactions[sup.NodeId] = new double[6];
+            for (var d = 0; d < 6; d++) if (reportDof[i * 6 + d]) rv[d] = r[i * 6 + d];
+        }
+        return new FrameSolution(this, u, reactions, fn > 0 ? Math.Sqrt(res / fn) : 0, ue, endF, pts, q);
+    }
+
+    /// <summary>Largest |N|/A + |My|/Wy + |Mz|/Wz over element ends, mid-points and point-load positions.</summary>
+    internal (double Max, string? Member) MaxStress(FrameSolution s)
+    {
+        double best = double.NaN;
+        string? member = null;
+        for (var ei = 0; ei < elements.Count; ei++)
+        {
+            var e = elements[ei];
+            if (!e.Section.HasStressData) continue;
+            var xs = new List<(double X, bool Incl)> { (0, false), (e.L / 2, false), (e.L, true) };
+            if (s.Points[ei] is { } pts) foreach (var p in pts) { xs.Add((p.Xi * e.L, false)); xs.Add((p.Xi * e.L, true)); }
+            foreach (var (x, incl) in xs)
+            {
+                var v = SectionStress(e, s, ei, x, incl);
+                if (double.IsNaN(best) || v > best) { best = v; member = Model.Members[e.Member].Id; }
+            }
+        }
+        return (best, member);
+    }
+
+    static double SectionStress(Elem e, FrameSolution s, int ei, double x, bool includeAtX)
+    {
+        // Free body [0, x]: end force at 0, loads inside, uniform load; section action = −(sum).
+        var p = s.EndF[ei];
+        double fx = p[0], fy = p[1], fz = p[2];
+        double mx = p[3], my = p[4] + x * p[2], mz = p[5] - x * p[1]; // moment of the end force about the section: r = (−x, 0, 0)
+        if (s.Points[ei] is { } pts)
+            foreach (var (xi, f, m) in pts)
+            {
+                var a = xi * e.L;
+                if (a < x || (includeAtX && a <= x))
+                {
+                    var d = a - x;
+                    fx += f[0]; fy += f[1]; fz += f[2];
+                    mx += m[0]; my += m[1] - d * f[2]; mz += m[2] + d * f[1];
+                }
+            }
+        if (s.Q[ei] is { } q)
+        {
+            fx += q[0] * x; fy += q[1] * x; fz += q[2] * x;
+            var d = -x / 2;
+            my += -d * q[2] * x; mz += d * q[1] * x;
+        }
+        var sec = e.Section;
+        double sigma = 0;
+        if (sec.AreaM2 > 0) sigma += Math.Abs(fx) / sec.AreaM2;
+        if (sec.Wy > 0) sigma += Math.Abs(my) / sec.Wy;
+        if (sec.Wz > 0) sigma += Math.Abs(mz) / sec.Wz;
+        return sigma;
     }
 
     /// <summary>
@@ -331,38 +690,6 @@ public sealed class PreparedFrame
         dn[1, 2] = -d1; dn[1, 4] = d2; dn[1, 8] = -d3; dn[1, 10] = d4;
         dn[2, 1] = d1; dn[2, 5] = d2; dn[2, 7] = d3; dn[2, 11] = d4;
         return (n, dn);
-    }
-
-    FrameSolution SolveLoad(double[] f)
-    {
-        var ff = new double[freeCount];
-        for (var d = 0; d < f.Length; d++) if (map[d] >= 0) ff[map[d]] = f[d];
-        var uf = FrameKernel.Solve(factor!, ff);
-        var u = new double[f.Length];
-        for (var d = 0; d < f.Length; d++) if (map[d] >= 0) u[d] = uf[map[d]];
-
-        // r = K u − f over the full DOF set: reactions on fixed DOFs, residual on free DOFs.
-        var r = new double[f.Length];
-        foreach (var e in elements)
-        {
-            var ue = new double[12];
-            for (var d = 0; d < 6; d++) { ue[d] = u[e.A * 6 + d]; ue[6 + d] = u[e.B * 6 + d]; }
-            Scatter(r, e.A, e.B, FrameKernel.MultiplyVec(e.Kg, ue));
-        }
-        double res = 0, fn = 0;
-        for (var d = 0; d < f.Length; d++)
-        {
-            r[d] -= f[d];
-            if (map[d] >= 0) { res += r[d] * r[d]; fn += f[d] * f[d]; }
-        }
-        var reactions = new Dictionary<string, double[]>(StringComparer.Ordinal);
-        foreach (var sup in Model.Supports)
-        {
-            var i = NodeIndex(sup.NodeId);
-            var rv = reactions.TryGetValue(sup.NodeId, out var have) ? have : reactions[sup.NodeId] = new double[6];
-            for (var d = 0; d < 6; d++) if (map[i * 6 + d] < 0) rv[d] = r[i * 6 + d];
-        }
-        return new FrameSolution(this, u, reactions, fn > 0 ? Math.Sqrt(res / fn) : 0);
     }
 
     string DescribeDof(int d)
