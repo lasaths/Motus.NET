@@ -1,0 +1,117 @@
+using Motus.Construction.Structures;
+using Motus.Core;
+using Motus.Geometry;
+
+namespace Motus.Core.Tests;
+
+/// <summary>Opt-in structural feasibility through the existing planner and trajectory validator interfaces.</summary>
+public class StructuralFeasibilityCheckerTests
+{
+    const double E = 12e9;
+    static readonly FrameSection Tube = FrameSection.Tube(E, E / 2.6, 700, 0.03, 0.005);
+
+    static TreeForwardKinematics Arm()
+    {
+        var links = new[] { new KinematicLink("base"), new KinematicLink("upper"), new KinematicLink("fore") };
+        var joints = new[]
+        {
+            new KinematicJoint("j1", KinematicJointType.Revolute, 0, 1, 0, 0, 0.1, 0, 0, 0, 0, 1, 0, -3, 3, null, 0, null),
+            new KinematicJoint("j2", KinematicJointType.Revolute, 1, 2, 0.3, 0, 0, 0, 0, 0, 0, 1, 0, -3, 3, null, 1, null),
+        };
+        return new TreeForwardKinematics(new KinematicTree("arm", links, joints, 0, new[] { 0, 1 }));
+    }
+
+    static readonly LinkMass[] Masses = { new("base", 2.0, 0, 0, 0.05), new("upper", 1.5, 0.15, 0, 0), new("fore", 1.0, 0.15, 0, 0) };
+    static readonly RobotAttachment At = new("AB", 0.6, Transforms.Identity());
+    static readonly RobotModel Robot = new(new RobotPreset { AxisCount = 2, JointLimits = new[] { new JointLimit(-3, 3), new JointLimit(-3, 3) } });
+
+    sealed class AlwaysFree : ICollisionChecker
+    {
+        public int Calls;
+        public bool IsCollisionFree(JointState state, CollisionScene scene) { Interlocked.Increment(ref Calls); return true; }
+    }
+
+    sealed class BaseRecorder : IBaseFrameCollisionChecker
+    {
+        public readonly List<(CollisionScene Scene, BaseFrame Base)> Calls = new();
+        public bool IsCollisionFree(JointState state, CollisionScene scene) => throw new InvalidOperationException();
+        public bool IsCollisionFree(JointState state, CollisionScene scene, BaseFrame baseFrame) { lock (Calls) Calls.Add((scene, baseFrame)); return true; }
+    }
+
+    static PlanningResult Plan(ICollisionChecker checker, double[] start, double[] goal) =>
+        new JointLinearPlanner().Plan(new PlanningRequest(Robot, new JointState(start), new JointState(goal),
+            new PlanningOptions { CollisionChecker = checker, CollisionScene = new CollisionScene(), MaxJointStepRadians = 0.1 }));
+
+    static double PeakTranslation(PreparedFrame f, double q1) =>
+        StructureMountedRobot.Evaluate(f, Arm(), Masses, new[] { q1, 0.0 }, At).Solution!.MaxTranslationM;
+
+    [Fact]
+    public void WithoutLimits_ThePlanIsUnchanged()
+    {
+        var f = PreparedFrame.Prepare(LinearFrameTests.Cantilever(2.0, Tube));
+        var plain = Plan(new AlwaysFree(), new[] { -1.5, 0.0 }, new[] { 1.5, 0.0 });
+        var inner = new AlwaysFree();
+        var structural = new StructuralFeasibilityChecker(inner, f, Arm(), Masses, At);
+        var withStructure = Plan(structural, new[] { -1.5, 0.0 }, new[] { 1.5, 0.0 });
+        Assert.True(plain.Success && withStructure.Success);
+        Assert.Equal(plain.Trajectory!.Points.Select(p => p.JointState.Positions), withStructure.Trajectory!.Points.Select(p => p.JointState.Positions));
+        Assert.True(structural.Checks > 0);
+        Assert.Equal(structural.Checks, inner.Calls);
+        Assert.Equal(0, structural.StructuralRejects);
+    }
+
+    [Fact]
+    public void DeflectionLimit_RejectsTheGoal_AndThePathThroughTheHeavyPosture()
+    {
+        var f = PreparedFrame.Prepare(LinearFrameTests.Cantilever(2.0, Tube));
+        // The arm straight out along +X (q1 = 0) gives the largest moment and the largest deflection.
+        double low = PeakTranslation(f, -1.5), high = PeakTranslation(f, 0.0);
+        Assert.True(high > low);
+        var limit = (low + high) / 2;
+        var o = new TrajectoryCheckOptions { Coupling = new CouplingOptions { MaxTranslationM = limit } };
+
+        var checker = new StructuralFeasibilityChecker(new AlwaysFree(), f, Arm(), Masses, At, o);
+        var toGoal = Plan(checker, new[] { -1.5, 0.0 }, new[] { 0.0, 0.0 });
+        Assert.False(toGoal.Success);
+        Assert.Contains("translation", checker.LastFailure);
+
+        // Both ends are light postures; the straight joint path sweeps through q1 = 0.
+        var through = new StructuralFeasibilityChecker(new AlwaysFree(), f, Arm(), Masses, At, o);
+        Assert.True(through.IsCollisionFree(new JointState(new[] { -1.5, 0.0 }), new CollisionScene()));
+        Assert.True(through.IsCollisionFree(new JointState(new[] { 1.5, 0.0 }), new CollisionScene()));
+        var swept = Plan(through, new[] { -1.5, 0.0 }, new[] { 1.5, 0.0 });
+        Assert.False(swept.Success);
+        Assert.True(through.StructuralRejects > 0);
+    }
+
+    [Fact]
+    public void BaseFrameInner_GetsTheDeformedBase_AndTheStructureScene()
+    {
+        var f = PreparedFrame.Prepare(LinearFrameTests.Cantilever(2.0, Tube));
+        var inner = new BaseRecorder();
+        var checker = new StructuralFeasibilityChecker(inner, f, Arm(), Masses, At,
+            new TrajectoryCheckOptions { MemberRadiusM = 0.03, CapsulesPerMember = 3 });
+        var wall = CollisionObject.Sphere("wall", new Frame(5, 0, 0), 0.1);
+        Assert.True(checker.IsCollisionFree(new JointState(new[] { 0.3, -0.6 }), new CollisionScene(new[] { wall }), BaseFrame.Identity));
+        var r = StructureMountedRobot.Evaluate(f, Arm(), Masses, new[] { 0.3, -0.6 }, At);
+        var (scene, b) = inner.Calls.Single();
+        Assert.Equal(r.RobotBase![11], b.Frame.Z, 12);
+        Assert.True(b.Frame.Z < 0, "the base sits on the sagging member");
+        Assert.Equal(4, scene.Objects.Count);
+        Assert.Contains(scene.Objects, x => x.Name == "wall");
+    }
+
+    [Fact]
+    public void CoreTrajectoryValidator_UsesTheDecorator()
+    {
+        var f = PreparedFrame.Prepare(LinearFrameTests.Cantilever(2.0, Tube));
+        var plan = Plan(new AlwaysFree(), new[] { -1.5, 0.0 }, new[] { 0.0, 0.0 });
+        var limit = (PeakTranslation(f, -1.5) + PeakTranslation(f, 0.0)) / 2;
+        var strict = new StructuralFeasibilityChecker(new AlwaysFree(), f, Arm(), Masses, At,
+            new TrajectoryCheckOptions { Coupling = new CouplingOptions { MaxTranslationM = limit } });
+        var loose = new StructuralFeasibilityChecker(new AlwaysFree(), f, Arm(), Masses, At);
+        var v = new TrajectoryValidator();
+        Assert.True(v.Validate(plan.Trajectory!, new TrajectoryValidationOptions { CollisionChecker = loose, CollisionScene = new CollisionScene() }).IsValid);
+        Assert.False(v.Validate(plan.Trajectory!, new TrajectoryValidationOptions { CollisionChecker = strict, CollisionScene = new CollisionScene() }).IsValid);
+    }
+}
