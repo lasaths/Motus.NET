@@ -9,6 +9,8 @@ This guide tells you how to make a video, a still, and a storyboard from real Mo
 3. Keep the kinematics, poses and lock states exactly as in the JSON. Do not re-orient the world frame. The world frame is +Z up.
 4. Use the Dark studio look. Do not change it per video.
 5. Render and check stills before you render the full video.
+6. Keep one viewer. The MP4 is a recording of the viewer that you can scrub in a browser. A change to the viewer must not change the pixels of an export. For the studio tool, `--timeline off` must stay pixel-identical.
+7. Read part names, group labels and jaw labels from the scene file. Do not write a project name into a studio file.
 
 ## The look
 
@@ -42,6 +44,16 @@ The Warren truss renderer (`tools/studio/`) draws a task timeline under the hero
 - `off`: no timeline.
 
 Clean uses `simple` by default. Annotated uses `detailed` by default. See `tools/studio/README.md` for all flags.
+
+Timeline rules:
+
+- Vermilion means "now" or "locked". Use it for nothing else.
+- Do not give task types their own colours. Use grey steps.
+- Keep the whole plan visible. Do not scroll or zoom the timeline.
+- The playhead moves at constant speed, like a clock. Do not use easing.
+- Put a scrim behind the timeline: `#111214`, 0% to 85% opacity over 96 px.
+- In `detailed`, past segments are `#5C6068` and future segments are `#2A2C30`. The gap is 2 px. A segment is at least 6 px wide.
+- In the storyboard, use one panel for each task, in time order. Write the time as mm:ss. If possible, do not put two panels of the same task type next to each other.
 
 The deformation renderer (`tools/video/deformation/`) has no task timeline. It has its own fixed phases: title, build stages, mount, joint path, limit check, end.
 
@@ -145,6 +157,10 @@ The section (a timber tube), the material values, the 4 kg payload and the masse
 3. What you did not check (for example: not every frame).
 4. Risks (for example: demo values, exaggerated deflection).
 
+## README animations
+
+Each Motus README has a short looping animation of robot motion. Make it with the Dark studio. For Motus.Grasshopper, record the animation in Rhino and Grasshopper. Do not reuse the animation of another repository.
+
 ## Do not commit
 
-Do not commit videos, stills, or `out/` folders. `tools/video/deformation/out/` is in `.gitignore`.
+Do not commit videos, stills, `out/` folders or `__pycache__`. `tools/video/deformation/out/` is in `.gitignore`.
