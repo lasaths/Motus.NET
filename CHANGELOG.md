@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Experimental deformation-aware structure query (ADR 0003), off by default. `PreparedFrame` is a linear elastic 3D Euler–Bernoulli frame with per-member sections, a configurable gravity vector, supports for each DOF, consistent self-weight, reactions and a deformed member frame at any member parameter. It factorises the stiffness once and reuses the factor for each new load case. `StructureMountedRobot.Evaluate` applies the robot gravity force and centre-of-mass moment at one rigid attachment and returns the deformed attachment frame, the robot base and the link frames. Masses come from the user; a link without a mass gives a diagnostic.
+- Test-only reference script `tools/structures/pynite_reference.py` and its results in `tests/fixtures/structures`.
+
+### Fixed
+
+- `BambooFrameStability.Check` with `ElementsPerMember = 1` now applies the robot load at the member end nodes. Before, the robot load case was dropped without a message.
+
 ## [2.4.0] - 2026-12-14
 
 ### Fixed

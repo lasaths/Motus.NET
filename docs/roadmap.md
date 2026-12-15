@@ -201,6 +201,9 @@ Opt-in steps on the bamboo build search; the defaults keep the shipped Warren pl
 - [x] 3x3 gridshell dome example: 24/24 with one stock spot for each cane, fresh replay and 2 mm scan clean (`MOTUS_DOME_BUILD=1`; seed 11, Linux x64 only)
 - [x] Architecture deepening (no behaviour change): one move runner for search and replay, one planner cell state, frontier ranking out of the search loop, one clamp-site grid
 
+- [ ] Deformation-aware assembly (ADR 0003, opt-in): linear frame with reactions and deformed frames, robot gravity wrench at one rigid attachment, prepared factor reused for each robot state, PyNite reference test (first slice on `feat/deformation-aware-assembly`)
+  - Next: trajectory post-validation with the deformed base; connection springs and releases; URDF `<inertial>` import; dual attachments
+
 ### Next steps
 
 Status (2026-11-13): a 1x2, 3-story bamboo tower (60 canes) places 7/60 with one fixed stock spot (outT6, `FOOTHOLDS=1`; 6/60 without it). Bracing a node first and `RelayPrecheck` did not change the result. The stall is the stock grasp beside `anchor-N001`, not the relay park.
