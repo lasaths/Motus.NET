@@ -1,3 +1,5 @@
+using Motus.Construction.Structures;
+
 namespace Motus.Construction;
 
 /// <summary>
@@ -9,7 +11,9 @@ namespace Motus.Construction;
 /// Approximate by design (it is a feasibility filter, not a structural design check): small displacements, no
 /// buckling, uniform tube section, connectors treated as rigid and infinitely strong, self-weight lumped at element
 /// nodes, robot weight as one vertical point load (its centre-of-mass moment is not modelled), and the robot load
-/// placed at the worst interior point of the clamped member rather than at the exact clamp.
+/// placed at the worst interior point of the clamped member rather than at the exact clamp (at its end nodes when
+/// <see cref="Settings.ElementsPerMember"/> is 1). For the general solver with the full robot wrench see
+/// <see cref="Structures.PreparedFrame"/>.
 /// </para>
 /// </summary>
 public static class BambooFrameStability
@@ -113,7 +117,8 @@ public static class BambooFrameStability
                 chain.Add(pos.Count - 1);
             }
             chain.Add(b);
-            interior[e.Id] = chain.Skip(1).Take(ne - 1).ToList();
+            // One element has no interior node: then use the member end nodes, so the robot load is never dropped.
+            interior[e.Id] = ne > 1 ? chain.Skip(1).Take(ne - 1).ToList() : new List<int> { a, b };
             for (var k = 0; k < ne; k++) elements.Add((chain[k], chain[k + 1]));
         }
 
@@ -132,9 +137,9 @@ public static class BambooFrameStability
         var locals = new List<(double[,] K, double[,] T)>();
         foreach (var (a, b) in elements)
         {
-            var (kl, T, L) = Element(pos[a], pos[b], E, G, A, I, J);
+            var (kl, T, L) = FrameKernel.Element(pos[a], pos[b], E * A, E * I, E * I, G * J);
             locals.Add((kl, T));
-            var kg = Multiply(Transpose(T), Multiply(kl, T));
+            var kg = FrameKernel.Multiply(FrameKernel.Transpose(T), FrameKernel.Multiply(kl, T));
             for (var r = 0; r < 12; r++)
             {
                 var gr = map[(r < 6 ? a : b) * 6 + r % 6];
@@ -150,7 +155,10 @@ public static class BambooFrameStability
             if (map[b * 6 + 1] >= 0) selfWeight[map[b * 6 + 1]] -= half;
         }
 
-        if (!Cholesky(K)) return new Report(false, double.PositiveInfinity, double.PositiveInfinity, "mechanism (singular stiffness)");
+        var scale = 0.0;
+        for (var i = 0; i < free.Length; i++) scale = Math.Max(scale, Math.Abs(K[i, i]));
+        if (FrameKernel.Cholesky(K, (_, _) => 1e-12 * scale, out _) >= 0)
+            return new Report(false, double.PositiveInfinity, double.PositiveInfinity, "mechanism (singular stiffness)");
 
         var cases = new List<double[]> { selfWeight };
         if (clampedMember is not null && interior.TryGetValue(clampedMember, out var spots))
@@ -168,7 +176,7 @@ public static class BambooFrameStability
         var ro = s.OuterRadiusM;
         foreach (var f in cases)
         {
-            var uf = Solve(K, f);
+            var uf = FrameKernel.Solve(K, f);
             var u = new double[n6];
             for (var i = 0; i < free.Length; i++) u[free[i]] = uf[i];
             for (var i = 0; i < pos.Count; i++)
@@ -178,7 +186,7 @@ public static class BambooFrameStability
                 var (a, b) = elements[k];
                 var ue = new double[12];
                 for (var d = 0; d < 6; d++) { ue[d] = u[a * 6 + d]; ue[6 + d] = u[b * 6 + d]; }
-                var fl = MultiplyVec(locals[k].K, MultiplyVec(locals[k].T, ue));
+                var fl = FrameKernel.MultiplyVec(locals[k].K, FrameKernel.MultiplyVec(locals[k].T, ue));
                 for (var end = 0; end < 2; end++)
                 {
                     var o = end * 6;
@@ -191,97 +199,5 @@ public static class BambooFrameStability
         var note = $"sag {maxD * 1000:F2} mm, stress {maxS / 1e6:F1} MPa" + (clampedMember is null ? "" : $" (robot on {clampedMember})");
         if (!ok) note += maxD > s.MaxDeflectionM ? $" — sag over {s.MaxDeflectionM * 1000:F1} mm" : $" — stress over {s.MaxStressPa / 1e6:F0} MPa";
         return new Report(ok, maxD, maxS, note);
-    }
-
-    /// <summary>Local 12×12 stiffness, global→local transform and length of a straight prismatic beam.</summary>
-    static (double[,] K, double[,] T, double L) Element((double X, double Y, double Z) p, (double X, double Y, double Z) q,
-        double E, double G, double A, double I, double J)
-    {
-        double dx = q.X - p.X, dy = q.Y - p.Y, dz = q.Z - p.Z;
-        var L = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-        if (!(L > 1e-9)) throw new ArgumentException("zero-length member element");
-        double[] ex = { dx / L, dy / L, dz / L };
-        double[] refAxis = Math.Abs(ex[1]) < 0.9 ? new[] { 0.0, 1, 0 } : new[] { 1.0, 0, 0 };
-        var ez = Normalize(Cross(ex, refAxis));
-        var ey = Cross(ez, ex);
-        var T = new double[12, 12];
-        for (var blk = 0; blk < 4; blk++)
-            for (var c = 0; c < 3; c++)
-            {
-                T[blk * 3 + 0, blk * 3 + c] = ex[c];
-                T[blk * 3 + 1, blk * 3 + c] = ey[c];
-                T[blk * 3 + 2, blk * 3 + c] = ez[c];
-            }
-        var k = new double[12, 12];
-        void Set(int r, int c, double v) { k[r, c] += v; if (r != c) k[c, r] += v; }
-        double ea = E * A / L, gj = G * J / L, b3 = 12 * E * I / (L * L * L), b2 = 6 * E * I / (L * L), b1 = 4 * E * I / L, b0 = 2 * E * I / L;
-        Set(0, 0, ea); Set(6, 6, ea); Set(0, 6, -ea);
-        Set(3, 3, gj); Set(9, 9, gj); Set(3, 9, -gj);
-        // v / θz (bending in the local x–y plane)
-        Set(1, 1, b3); Set(7, 7, b3); Set(1, 7, -b3);
-        Set(1, 5, b2); Set(1, 11, b2); Set(5, 7, -b2); Set(7, 11, -b2);
-        Set(5, 5, b1); Set(11, 11, b1); Set(5, 11, b0);
-        // w / θy (bending in the local x–z plane)
-        Set(2, 2, b3); Set(8, 8, b3); Set(2, 8, -b3);
-        Set(2, 4, -b2); Set(2, 10, -b2); Set(4, 8, b2); Set(8, 10, b2);
-        Set(4, 4, b1); Set(10, 10, b1); Set(4, 10, b0);
-        return (k, T, L);
-    }
-
-    static double[] Cross(double[] a, double[] b) => new[] { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
-    static double[] Normalize(double[] v) { var n = Math.Sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); return new[] { v[0] / n, v[1] / n, v[2] / n }; }
-
-    static double[,] Transpose(double[,] m)
-    {
-        var t = new double[m.GetLength(1), m.GetLength(0)];
-        for (var r = 0; r < m.GetLength(0); r++) for (var c = 0; c < m.GetLength(1); c++) t[c, r] = m[r, c];
-        return t;
-    }
-
-    static double[,] Multiply(double[,] a, double[,] b)
-    {
-        int n = a.GetLength(0), m = b.GetLength(1), inner = a.GetLength(1);
-        var r = new double[n, m];
-        for (var i = 0; i < n; i++) for (var k = 0; k < inner; k++) { var v = a[i, k]; if (v == 0) continue; for (var j = 0; j < m; j++) r[i, j] += v * b[k, j]; }
-        return r;
-    }
-
-    static double[] MultiplyVec(double[,] a, double[] x)
-    {
-        var r = new double[a.GetLength(0)];
-        for (var i = 0; i < r.Length; i++) for (var j = 0; j < x.Length; j++) r[i] += a[i, j] * x[j];
-        return r;
-    }
-
-    /// <summary>In-place lower Cholesky; false when the matrix is not (numerically) positive definite.</summary>
-    static bool Cholesky(double[,] a)
-    {
-        var n = a.GetLength(0);
-        var scale = 0.0;
-        for (var i = 0; i < n; i++) scale = Math.Max(scale, Math.Abs(a[i, i]));
-        for (var j = 0; j < n; j++)
-        {
-            var d = a[j, j];
-            for (var k = 0; k < j; k++) d -= a[j, k] * a[j, k];
-            if (!(d > 1e-12 * scale)) return false;
-            a[j, j] = Math.Sqrt(d);
-            for (var i = j + 1; i < n; i++)
-            {
-                var v = a[i, j];
-                for (var k = 0; k < j; k++) v -= a[i, k] * a[j, k];
-                a[i, j] = v / a[j, j];
-            }
-        }
-        return true;
-    }
-
-    static double[] Solve(double[,] l, double[] b)
-    {
-        var n = b.Length;
-        var y = new double[n];
-        for (var i = 0; i < n; i++) { var v = b[i]; for (var k = 0; k < i; k++) v -= l[i, k] * y[k]; y[i] = v / l[i, i]; }
-        var x = new double[n];
-        for (var i = n - 1; i >= 0; i--) { var v = y[i]; for (var k = i + 1; k < n; k++) v -= l[k, i] * x[k]; x[i] = v / l[i, i]; }
-        return x;
     }
 }

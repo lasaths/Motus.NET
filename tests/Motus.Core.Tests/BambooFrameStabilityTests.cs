@@ -61,4 +61,17 @@ public class BambooFrameStabilityTests
         var closed = BambooFrameStability.Check(g, new[] { "AT", "TM" }, null, "AT");
         Assert.True(closed.MaxDeflectionM < open.MaxDeflectionM / 10, $"{closed.Note} vs {open.Note}");
     }
+
+    [Fact]
+    public void OneElementPerMember_StillAppliesTheRobotLoad()
+    {
+        // Regression: with one element a member has no interior node, and the robot load case was dropped.
+        var g = new BambooStructureGraph(
+            new[] { new BambooStructureGraph.Node("A", 0, 0, 0, true, "anchor-A"), new BambooStructureGraph.Node("B", 0.24, 0, 0, false, null) },
+            new[] { new BambooStructureGraph.Edge("AB", "A", "B") });
+        var s = new BambooFrameStability.Settings { ElementsPerMember = 1 };
+        var self = BambooFrameStability.Check(g, new[] { "AB" }, s);
+        var robot = BambooFrameStability.Check(g, new[] { "AB" }, s, "AB");
+        Assert.True(robot.MaxDeflectionM > 2 * self.MaxDeflectionM, $"{robot.Note} vs {self.Note}");
+    }
 }
