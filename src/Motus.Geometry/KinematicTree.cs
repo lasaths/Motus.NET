@@ -13,14 +13,28 @@ public enum KinematicJointType
 /// <summary>URDF <c>mimic</c>: q = multiplier * q[JointIndex] + offset.</summary>
 public readonly record struct KinematicMimic(int JointIndex, double Multiplier, double Offset);
 
+/// <summary>
+/// URDF <c>inertial</c> of a link: mass (kg), centre of mass and inertial frame in the link frame (m, rad, fixed-axis
+/// RPY), and the inertia tensor about the centre of mass in the inertial frame (kg·m²).
+/// </summary>
+public sealed record LinkInertial(
+    double MassKg,
+    double ComX, double ComY, double ComZ,
+    double Roll = 0, double Pitch = 0, double Yaw = 0,
+    double Ixx = 0, double Ixy = 0, double Ixz = 0, double Iyy = 0, double Iyz = 0, double Izz = 0);
+
 public sealed class KinematicLink
 {
-    public KinematicLink(string name, string? meshName = null, string? meshPath = null)
+    public KinematicLink(string name, string? meshName = null, string? meshPath = null, LinkInertial? inertial = null)
     {
         Name = name;
         MeshName = meshName;
         MeshPath = meshPath;
+        Inertial = inertial;
     }
+
+    /// <summary>Optional mass properties from URDF <c>inertial</c> (not hashed into <see cref="KinematicTree.Fingerprint"/>); null = not given.</summary>
+    public LinkInertial? Inertial { get; }
 
     public string Name { get; }
     /// <summary>Optional mesh basename (not hashed into <see cref="KinematicTree.Fingerprint"/>).</summary>

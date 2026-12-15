@@ -388,7 +388,7 @@ public sealed class LeggedMechanism
     {
         if (string.IsNullOrEmpty(prefix))
             return tree;
-        var links = tree.Links.Select(l => new KinematicLink(prefix + l.Name, l.MeshName, l.MeshPath)).ToArray();
+        var links = tree.Links.Select(l => new KinematicLink(prefix + l.Name, l.MeshName, l.MeshPath, l.Inertial)).ToArray();
         var joints = new KinematicJoint[tree.Joints.Count];
         for (var i = 0; i < tree.Joints.Count; i++)
         {

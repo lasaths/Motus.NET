@@ -6,7 +6,20 @@ namespace Motus.Construction.Structures;
 /// Mass of one robot link or payload (kg) and its centre of mass in the link frame (m). Put a payload on the link that
 /// carries it. Motus does not invent masses: a link without a record gives a diagnostic.
 /// </summary>
-public sealed record LinkMass(string Link, double MassKg, double ComX = 0, double ComY = 0, double ComZ = 0);
+public sealed record LinkMass(string Link, double MassKg, double ComX = 0, double ComY = 0, double ComZ = 0)
+{
+    /// <summary>
+    /// One record for each link of <paramref name="tree"/> that has URDF <c>inertial</c> data (mass and centre of
+    /// mass). Links without data are not in the list; <see cref="StructureMountedRobot.Evaluate"/> names them in a
+    /// diagnostic. Add payloads and carried members as more records on the link that holds them.
+    /// </summary>
+    public static IReadOnlyList<LinkMass> FromTree(KinematicTree tree)
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+        return tree.Links.Where(l => l.Inertial is not null)
+            .Select(l => new LinkMass(l.Name, l.Inertial!.MassKg, l.Inertial.ComX, l.Inertial.ComY, l.Inertial.ComZ)).ToList();
+    }
+}
 
 /// <summary>
 /// One rigid attachment of the robot root link to <paramref name="MemberId"/> at parameter <paramref name="T"/>.

@@ -153,6 +153,7 @@ public static class UrdfRobotLoader
         var linkNames = new List<string>(linkEls.Count);
         var meshNames = new List<string?>(linkEls.Count);
         var meshPaths = new List<string?>(linkEls.Count);
+        var inertials = new List<LinkInertial?>(linkEls.Count);
         var linkIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var el in linkEls)
@@ -165,6 +166,7 @@ public static class UrdfRobotLoader
             var (meshName, meshPath) = TryMeshRef(el);
             meshNames.Add(meshName);
             meshPaths.Add(meshPath);
+            inertials.Add(ParseInertial(el, name));
         }
 
         // Ensure joint parent/child links exist even if omitted as <link/> stubs.
@@ -244,10 +246,28 @@ public static class UrdfRobotLoader
 
         var links = new KinematicLink[linkNames.Count];
         for (var i = 0; i < links.Length; i++)
-            links[i] = new KinematicLink(linkNames[i], meshNames[i], meshPaths[i]);
+            links[i] = new KinematicLink(linkNames[i], meshNames[i], meshPaths[i], i < inertials.Count ? inertials[i] : null);
 
         _ = urdfDirectory; // reserved for future mesh path resolution
         return new KinematicTree(robotName, links, joints, root, driverIndices);
+    }
+
+    /// <summary>URDF <c>inertial</c> (mass, origin, inertia); null when the link has none or no mass value. A negative or non-finite mass stops the load.</summary>
+    private static LinkInertial? ParseInertial(XElement linkEl, string linkName)
+    {
+        var inertial = linkEl.Elements().FirstOrDefault(e => e.Name.LocalName == "inertial");
+        if (inertial is null) return null;
+        var massEl = inertial.Elements().FirstOrDefault(e => e.Name.LocalName == "mass");
+        // No mass value: no usable mass data (the structure query names the link in a diagnostic).
+        if (massEl?.Attribute("value") is not { } mv || string.IsNullOrWhiteSpace(mv.Value)) return null;
+        var mass = UrdfNumbers.Parse(mv.Value, 0, $"link '{linkName}' mass");
+        if (mass < 0) throw new InvalidDataException($"URDF link '{linkName}' mass: {mass} is negative.");
+        var origin = inertial.Elements().FirstOrDefault(e => e.Name.LocalName == "origin");
+        var (x, y, z) = UrdfNumbers.Triple(origin?.Attribute("xyz")?.Value, 0, 0, 0, $"link '{linkName}' inertial origin xyz");
+        var (r, pi, yw) = UrdfNumbers.Triple(origin?.Attribute("rpy")?.Value, 0, 0, 0, $"link '{linkName}' inertial origin rpy");
+        var i = inertial.Elements().FirstOrDefault(e => e.Name.LocalName == "inertia");
+        double I(string a) => UrdfNumbers.Parse(i?.Attribute(a)?.Value, 0, $"link '{linkName}' inertia {a}");
+        return new LinkInertial(mass, x, y, z, r, pi, yw, I("ixx"), I("ixy"), I("ixz"), I("iyy"), I("iyz"), I("izz"));
     }
 
     private static (string? name, string? path) TryMeshRef(XElement linkEl)
