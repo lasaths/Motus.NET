@@ -166,6 +166,27 @@ public class StructureTrajectoryValidatorTests
         Assert.Single(checker.Calls[^1].Scene.Objects);
     }
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(3e-7, 4e-7)]
+    [InlineData(-3e-7, -4e-7)]
+    [InlineData(0, 1e-10)]
+    public void DeformedCapsule_SpansDownwardChord(double x, double y)
+    {
+        var model = LinearFrameTests.Cantilever(2, Stiff, ne: 1) with
+        {
+            Nodes = [new FrameNode("A", 0, 0, 0), new FrameNode("B", x, y, -2)],
+        };
+        var frame = PreparedFrame.Prepare(model);
+        // Zero density means this single chord remains straight under self-weight.
+        var capsule = Assert.Single(StructureTrajectoryValidator.DeformedScene(frame, frame.SelfWeight!,
+            new TrajectoryCheckOptions { MemberRadiusM = 1e-12, CapsulesPerMember = 1 }).Objects);
+        var tip = Transforms.TransformPoint(Transforms.FromFrame(capsule.Pose), 0, 0, capsule.ExtentY);
+        Assert.Equal(x, tip[0], 13);
+        Assert.Equal(y, tip[1], 13);
+        Assert.Equal(-2, tip[2], 13);
+    }
+
     [Fact]
     public void Grips_And_StageViews_Use_TheSameValidator()
     {

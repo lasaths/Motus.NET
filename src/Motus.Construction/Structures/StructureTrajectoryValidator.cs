@@ -259,7 +259,16 @@ public static class StructureTrajectoryValidator
     /// <summary>Unit quaternion that turns +Z onto the unit vector (dx, dy, dz).</summary>
     static (double W, double X, double Y, double Z) QuatFromZ(double dx, double dy, double dz)
     {
-        if (dz < -1 + 1e-12) return (0, 1, 0, 0); // half turn about X
+        if (dz < 0)
+        {
+            var horizontal = double.Hypot(dx, dy);
+            if (horizontal == 0) return (0, 1, 0, 0);
+            // Scale by the horizontal length and use sin(theta)/(1 - cos(theta))
+            // rather than subtracting nearly equal numbers in 1 + dz.
+            var halfCot = horizontal / (1 - dz);
+            var inverseNorm = 1 / Math.Sqrt(1 + halfCot * halfCot);
+            return (halfCot * inverseNorm, (-dy / horizontal) * inverseNorm, (dx / horizontal) * inverseNorm, 0);
+        }
         double w = 1 + dz, x = -dy, y = dx;        // (1 + z·d, z × d)
         var nrm = Math.Sqrt(w * w + x * x + y * y);
         return (w / nrm, x / nrm, y / nrm, 0);
