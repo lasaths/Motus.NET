@@ -43,8 +43,9 @@ public sealed record CouplingOptions
     /// <summary>
     /// Optional limit on the stress indicator |N|/A + |My|/Wy + |Mz|/Wz (Pa); null = no check. Requires A, Wy and Wz for every member. Tubes use resultant bending.
     /// </summary>
-    public double? MinBucklingFactor { get; init; }
     public double? MaxStressPa { get; init; }
+    public double? MaxShearPa { get; init; }
+    public double? MinBucklingFactor { get; init; }
 }
 
 /// <summary>Result of one robot state on the flexible structure. Physical values only; no display scale.</summary>
@@ -158,7 +159,7 @@ public static partial class StructureMountedRobot
         return (links, total, diagnostics);
     }
 
-    static bool CheckLimits(FrameSolution solution, CouplingOptions o, List<string> diagnostics)
+    internal static bool CheckLimits(FrameSolution solution, CouplingOptions o, List<string> diagnostics)
     {
         var ok = true;
         if (o.MaxTranslationM is { } maxT && solution.MaxTranslationM > maxT)
@@ -170,6 +171,11 @@ public static partial class StructureMountedRobot
         {
             ok = false;
             diagnostics.Add($"rotation {solution.MaxRotationRad:E3} rad over the limit {maxR:E3} rad");
+        }
+        if (o.MaxShearPa is { } shear && !(solution.MaxShearPa <= shear))
+        {
+            ok = false;
+            diagnostics.Add($"shear stress exceeds {shear:G6} Pa or circular section properties are missing");
         }
         if (o.MinBucklingFactor is { } minimum)
         {

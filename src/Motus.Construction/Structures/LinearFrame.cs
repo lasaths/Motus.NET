@@ -187,6 +187,8 @@ public sealed class FrameSolution
     /// NaN if any member lacks area or either section modulus.
     /// </summary>
     public double MaxStressPa { get; }
+    /// <summary>Conservative circular-section transverse plus torsional shear screen (Pa).</summary>
+    public double MaxShearPa => frame.ShearBound(this);
     /// <summary>Member with <see cref="MaxStressPa"/>, or null.</summary>
     public string? MaxStressMember { get; }
 
@@ -749,6 +751,35 @@ public sealed partial class PreparedFrame
     }
 
     /// <summary>Largest |N|/A + |My|/Wy + |Mz|/Wz over element ends, mid-points and point-load positions.</summary>
+    internal double ShearBound(FrameSolution s)
+    {
+        double peak = 0;
+        for (var ei = 0; ei < elements.Count; ei++)
+        {
+            var e = elements[ei];
+            var section = e.Section;
+            if (!section.Circular || !section.HasCompleteStressData) return double.NaN;
+            foreach (var (a, b) in Spans(s, ei, 0, 1))
+            {
+                // Resultant shear is affine and torsion constant inside this span.
+                var end = s.EndF[ei];
+                double y = end[1], z = end[2], torque = end[3];
+                if (s.Points[ei] is { } points)
+                    foreach (var (xi, force, moment) in points)
+                        if (xi <= a) { y += force[1]; z += force[2]; torque += moment[0]; }
+                double At(double t)
+                {
+                    var q = s.Q[ei];
+                    var shear = double.Hypot(y + (q?[1] ?? 0) * t * e.L, z + (q?[2] ?? 0) * t * e.L);
+                    // 2V/A bounds the neutral-axis beam shear of a circular annulus.
+                    return 2 * shear / section.AreaM2 + Math.Abs(torque) / (2 * section.Wy);
+                }
+                peak = Math.Max(peak, Math.Max(At(a), At(b)));
+            }
+        }
+        return peak;
+    }
+
     internal (double Max, string? Member) MaxStress(FrameSolution s)
     {
         double best = double.NaN;

@@ -124,4 +124,21 @@ public class StructuralFeasibilityCheckerTests
         Assert.Throws<ArgumentException>(() => new StructuralFeasibilityChecker(new BaseRecorder(), f, Arm(), Masses, At,
             options with { MemberRadiusM = 0 }));
     }
+
+    [Fact]
+    public void RefinedSamplesCheckGripAndActuatorEffort()
+    {
+        var f = PreparedFrame.Prepare(LinearFrameTests.Cantilever(2, Tube));
+        var options = new TrajectoryCheckOptions
+        {
+            MaxDriverStep = 0.1, MaxDriverEffort = new[] { 0.0, 0.0 },
+            GripCapacities = new[] { new GripCapacity(1, 1) }
+        };
+        var path = new[] { new[] { -0.5, 0.0 }, new[] { 0.5, 0.0 } };
+        var report = StructureTrajectoryValidator.Validate(f, Arm(), Masses, path, At, options);
+        Assert.Equal(11, report.Samples.Count);
+        Assert.False(report.AllValid);
+        Assert.Contains(report.Samples[5].Failures, x => x.Contains("grip 0"));
+        Assert.Contains(report.Samples[5].Failures, x => x.Contains("driver 0"));
+    }
 }

@@ -1,7 +1,11 @@
 namespace Motus.Construction.Structures;
 
 /// <summary>One assembly step: the members that are installed in it.</summary>
-public sealed record AssemblyStage(string Name, IReadOnlyList<string> AddedMembers);
+public sealed record AssemblyStage(string Name, IReadOnlyList<string> AddedMembers)
+{
+    /// <summary>Maximum permitted length mismatch before installation (m). Null assumes an adjustable fit.</summary>
+    public double? FitToleranceM { get; init; }
+}
 
 /// <summary>How the structural state of a stage is found.</summary>
 public enum StagingMode
@@ -43,10 +47,33 @@ public sealed class StagedFrame
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var k = 0; k < stages.Count; k++)
         {
+            StructuralInputs.Limit(stages[k].FitToleranceM, nameof(AssemblyStage.FitToleranceM));
             foreach (var id in stages[k].AddedMembers)
             {
                 if (!byId.TryGetValue(id, out var m)) throw new ArgumentException($"stage '{stages[k].Name}': unknown member '{id}'", nameof(stages));
                 if (!seen.Add(id)) throw new ArgumentException($"stage '{stages[k].Name}': member '{id}' is already installed", nameof(stages));
+                if (k > 0 && stages[k].FitToleranceM is { } tol)
+                {
+                    var previous = states[k - 1]!;
+                    var a = model.Nodes.Single(x => x.Id == m.NodeA);
+                    var b = model.Nodes.Single(x => x.Id == m.NodeB);
+                    (double X, double Y, double Z) Offset(FrameNode node)
+                    {
+                        if (!previous.Frame.Model.Nodes.Any(x => x.Id == node.Id)) return default;
+                        var u = previous.Node(node.Id);
+                        return (u.X, u.Y, u.Z);
+                    }
+                    var ua = Offset(a);
+                    var ub = Offset(b);
+                    var length = FrameSolution.Norm(b.X - a.X, b.Y - a.Y, b.Z - a.Z);
+                    var actual = FrameSolution.Norm(b.X - a.X + ub.X - ua.X, b.Y - a.Y + ub.Y - ua.Y, b.Z - a.Z + ub.Z - ua.Z);
+                    if (Math.Abs(actual - length) > tol)
+                    {
+                        Status = FrameStatus.IncompatibleAttachment;
+                        Note = $"stage '{stages[k].Name}', member '{id}': length mismatch {actual - length:G6} m exceeds {tol:G6} m clearance";
+                        return;
+                    }
+                }
                 active.Add(m);
             }
             var used = new HashSet<string>(active.SelectMany(m => new[] { m.NodeA, m.NodeB }), StringComparer.Ordinal);

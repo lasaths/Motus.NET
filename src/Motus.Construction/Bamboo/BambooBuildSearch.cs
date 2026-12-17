@@ -1,3 +1,6 @@
+using Motus.Construction.Structures;
+using Motus.Geometry;
+using K = Motus.Construction.BambooGripKinematics;
 using Motus.Core;
 using Motus.Construction.Search;
 
@@ -298,7 +301,8 @@ public static class BambooBuildSearch
     {
         static List<string> Placed(IReadOnlyList<Choice> order) => order.Select(c => c.MemberId).ToList();
 
-        public string Key(IReadOnlyList<Choice> order) => StateKey(Placed(order), Stand(p));
+        public string Key(IReadOnlyList<Choice> order) => StateKey(Placed(order), Stand(p))
+            + (stability is null ? "" : "|" + string.Join(",", Placed(order)));
         public BambooTrussPlanner.DeepCheckpoint Save() => p.SaveDeep();
         public void Restore(BambooTrussPlanner.DeepCheckpoint saved) => p.RollbackDeep(saved);
 
@@ -514,12 +518,55 @@ public static class BambooBuildSearch
     {
         var payload = id is null ? 0 : s.MassPerMetre * (BambooTrussLayout.Def(id)?.Length ?? 0);
         var members = graph.Edges.Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
-        foreach (var on in p.Keys.Skip(firstKey).Select(k => k.BaseOn?.StartsWith("placed-", StringComparison.Ordinal) == true ? k.BaseOn["placed-".Length..] : k.BaseOn)
-                     .Where(b => b is not null && members.Contains(b)).Distinct())
+        var installed = id is null ? placed : placed.Append(id).ToList();
+        if (installed.Count == 0) return null;
+        var model = BambooFrameStability.Prepare(graph, installed.Select(graph.EdgeOf).ToArray(), s).Model;
+        var stages = installed.Select(name => new AssemblyStage(name, new[] { name }) { FitToleranceM = s.FitToleranceM }).ToArray();
+        var staged = StagedFrame.Prepare(model, stages);
+        if (staged.Status != FrameStatus.Success) return staged.Note;
+        var after = staged.Stage(installed.Count - 1);
+        var before = placed.Count == 0 ? null : id is null ? after : staged.Stage(placed.Count - 1);
+        var limits = new CouplingOptions { MaxStressPa = s.MaxStressPa, MaxTranslationM = s.MaxDeflectionM,
+            MinBucklingFactor = s.MinBucklingFactor };
+        var body = new TreeForwardKinematics(new KinematicTree("body", new[] { new KinematicLink("body") },
+            Array.Empty<KinematicJoint>(), 0, Array.Empty<int>()));
+        var diagnostics = new List<string>();
+        if (!StructureMountedRobot.CheckLimits(after.SelfWeight!, limits, diagnostics)) return string.Join("; ", diagnostics);
+        for (var i = firstKey; i < p.Keys.Count; i++)
         {
-            var structure = id is null || placed.Contains(on!) ? placed : placed.Append(id).ToList();
-            var r = BambooFrameStability.Check(graph, structure, s, on, payload);
-            if (!r.Ok) return r.Note;
+            var key = p.Keys[i];
+            var on = key.BaseOn?.StartsWith("placed-", StringComparison.Ordinal) == true ? key.BaseOn[7..] : key.BaseOn;
+            if (on is null || !members.Contains(on)) continue;
+            if (!installed.Contains(on) || key.BaseWorld is null || key.Base is not ("L" or "R"))
+                return $"invalid clamp state on {on}";
+            var frame = on == id ? after : before!;
+            var edge = graph.EdgeOf(on);
+            var a = graph.Nodes.Single(v => v.Name == edge.A);
+            var b = graph.Nodes.Single(v => v.Name == edge.B);
+            var pos = K.Pos(key.BaseWorld);
+            double dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z;
+            var t = Math.Clamp(((pos.X - a.X) * dx + (pos.Y - a.Y) * dy + (pos.Z - a.Z) * dz)
+                / (dx * dx + dy * dy + dz * dz), 0, 1);
+            var reference = frame.EvaluateMember(frame.SelfWeight!, on, t).ReferenceFrame;
+            var attachment = new RobotAttachment(on, t, K.Mul(K.Inv(reference), key.BaseWorld));
+            var root = key.Base == "L" ? K.Gripper.L : K.Gripper.R;
+            var start = i > 0 ? p.Keys[i - 1].Q : key.Q;
+            var count = Math.Max(1, (int)Math.Ceiling(K.JointDist(start, key.Q) / p.VerifyStepDeg));
+            for (var step = 0; step <= count; step++)
+            {
+                var q = start.Select((v, j) => v + (key.Q[j] - v) * step / count).ToArray();
+                var sample = new BambooIcdMotion.MotionKey { Q = q, Base = key.Base, BaseWorld = key.BaseWorld,
+                    BaseOn = on, Hold = key.Hold, GR = key.GR, GL = key.GL, Label = key.Label };
+                var com = s.RobotComInBase?.Invoke(sample) ?? K.UniformCom(root, q);
+                var masses = new List<LinkMass> { new("body", s.RobotMassKg, com.X, com.Y, com.Z) };
+                if (payload > 0 && on != id && (key.Hold == 1 || (i > 0 && p.Keys[i - 1].Hold == 1)))
+                {
+                    var jaw = K.Pos(K.Free(root, K.Identity(), q));
+                    masses.Add(new LinkMass("body", payload, jaw.X, jaw.Y, jaw.Z));
+                }
+                var result = StructureMountedRobot.Evaluate(frame, body, masses, Array.Empty<double>(), attachment, limits);
+                if (!result.WithinLimits) return $"{key.Label} on {on}: {string.Join("; ", result.Diagnostics)}";
+            }
         }
         return null;
     }

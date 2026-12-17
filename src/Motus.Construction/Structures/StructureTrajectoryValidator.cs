@@ -21,6 +21,12 @@ public sealed record TrajectoryCheckOptions
     public CouplingOptions Coupling { get; init; } = new();
     /// <summary>Allow omitted link masses to count as zero, with warnings. Explicit zero mass is always allowed.</summary>
     public bool AllowMissingMasses { get; init; }
+    /// <summary>Optional actuator effort limits in driver order (Nm or N for prismatic drivers).</summary>
+    public IReadOnlyList<double>? MaxDriverEffort { get; init; }
+    /// <summary>One capacity per grip in attachment order, including a single rigid mount.</summary>
+    public IReadOnlyList<GripCapacity>? GripCapacities { get; init; }
+    /// <summary>Optional upper bound on driver increments (rad or m). Report indices refer to the refined path.</summary>
+    public double? MaxDriverStep { get; init; }
     /// <summary>Link whose pose drift (deformed against rigid structure) is reported; null = last link.</summary>
     public string? TcpLink { get; init; }
     /// <summary>Optional limit on the TCP translation drift (m).</summary>
@@ -98,7 +104,7 @@ public static class StructureTrajectoryValidator
         StructuralInputs.Validate(attachment);
         var refAt = frame.EvaluateMember(frame.SelfWeight ?? throw new InvalidOperationException(frame.Note), attachment.MemberId, attachment.T).ReferenceFrame;
         var refBase = Transforms.Multiply(refAt, attachment.MountInMember);
-        return Run(frame, fk, masses, path, options, (q, o) =>
+        return Run(frame, fk, masses, path, options, null, (q, o) =>
         {
             var r = StructureMountedRobot.Evaluate(frame, fk, masses, q, attachment, o);
             var loads = r.Solution is null ? Array.Empty<GripLoad>() : new[] { new GripLoad(attachment.MemberId, attachment.T, r.Force, r.Moment) };
@@ -116,7 +122,7 @@ public static class StructureTrajectoryValidator
         var l0 = fk.Tree.IndexOfLink(g0.Link);
         var refMember = frame.EvaluateMember(self, g0.MemberId, g0.T).ReferenceFrame;
         var mats = NewMats(fk);
-        return Run(frame, fk, masses, path, options, (q, o) =>
+        return Run(frame, fk, masses, path, options, grips, (q, o) =>
         {
             fk.ComputeLinkTransformsInto(q, mats);
             var refBase = Transforms.Multiply(refMember, Transforms.Inverse(Transforms.Multiply(mats[l0], g0.GripInLink)));
@@ -137,7 +143,7 @@ public static class StructureTrajectoryValidator
 
     static TrajectoryReport Run(PreparedFrame frame, TreeForwardKinematics fk, IReadOnlyList<LinkMass> masses,
         IReadOnlyList<IReadOnlyList<double>> path,
-        TrajectoryCheckOptions? options, Sampler sample)
+        TrajectoryCheckOptions? options, IReadOnlyList<RobotGrip>? grips, Sampler sample)
     {
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(fk);
@@ -148,6 +154,26 @@ public static class StructureTrajectoryValidator
             || o.MembersExcludedFromCollision is { Count: > 0 }))
             throw new ArgumentException("deformed collision requires a base-aware checker, positive radius and all members");
         if (path.Count == 0) throw new ArgumentException("at least one joint sample is required", nameof(path));
+        if (o.MaxDriverEffort is { } limits && limits.Count != fk.DriverCount)
+            throw new ArgumentException("expected one effort limit per driver");
+        if (o.GripCapacities is { } capacities && capacities.Count != (grips?.Count ?? 1))
+            throw new ArgumentException("expected one capacity per attachment");
+        if (o.MaxDriverStep is { } step && path.Count > 1)
+        {
+            foreach (var q in path) StructuralInputs.JointValues(fk, q);
+            var refined = new List<IReadOnlyList<double>> { path[0] };
+            for (var k = 1; k < path.Count; k++)
+            {
+                var a = path[k - 1];
+                var b = path[k];
+                var divisions = Math.Max(1, Math.Ceiling(a.Zip(b, (x, y) => Math.Abs(y - x)).DefaultIfEmpty().Max() / step));
+                if (divisions + refined.Count > 1000000) throw new ArgumentException("refined path exceeds one million samples");
+                for (var j = 1; j < divisions; j++)
+                    refined.Add(a.Select((x, d) => x + (b[d] - x) * j / divisions).ToArray());
+                refined.Add(b);
+            }
+            path = refined;
+        }
         var (links, total, warnings) = StructureMountedRobot.MassList(fk.Tree, masses);
         var missing = links.Select(l => l.Index).Distinct().Count() < fk.LinkCount;
         var tcp = o.TcpLink is null ? fk.LinkCount - 1 : fk.Tree.IndexOfLink(o.TcpLink);
@@ -175,6 +201,11 @@ public static class StructureTrajectoryValidator
             var s = r.Solution;
             if (!r.WithinLimits) failures.AddRange(r.Diagnostics.Skip(warnings.Count));
             var util = Utilisation(s, o.Coupling);
+            if (o.GripCapacities is { } caps)
+                for (var g = 0; g < caps.Count; g++)
+                    caps[g].Check(g, r.Loads[g], failures);
+            if (o.MaxDriverEffort is { } effort)
+                StaticEffort.Check(fk, q, masses, frame.Model.Gravity, r.Base, grips, r.Loads, effort, failures);
 
             // TCP drift: deformed pose against the pose on the rigid (reference) structure.
             fk.ComputeLinkTransformsInto(q, mats);
@@ -228,6 +259,7 @@ public static class StructureTrajectoryValidator
         if (o.MaxTranslationM is { } t && t > 0) Take(s.MaxTranslationM / t);
         if (o.MaxRotationRad is { } r && r > 0) Take(s.MaxRotationRad / r);
         if (o.MaxStressPa is { } st && st > 0 && !double.IsNaN(s.MaxStressPa)) Take(s.MaxStressPa / st);
+        if (o.MaxShearPa is { } shear && shear > 0 && double.IsFinite(s.MaxShearPa)) Take(s.MaxShearPa / shear);
         return u;
     }
 

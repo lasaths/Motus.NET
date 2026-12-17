@@ -23,6 +23,7 @@ internal static class StructuralInputs
         Limit(o.RotationTolRad, nameof(o.RotationTolRad), true);
         Limit(o.MaxTranslationM, nameof(o.MaxTranslationM));
         Limit(o.MaxRotationRad, nameof(o.MaxRotationRad));
+        Limit(o.MaxShearPa, nameof(o.MaxShearPa));
         Limit(o.MinBucklingFactor, nameof(o.MinBucklingFactor), true);
         Limit(o.MaxStressPa, nameof(o.MaxStressPa));
     }
@@ -33,6 +34,16 @@ internal static class StructuralInputs
         Validate(o.Coupling);
         Limit(o.MaxTcpDriftM, nameof(o.MaxTcpDriftM));
         Limit(o.MaxTcpDriftRad, nameof(o.MaxTcpDriftRad));
+        Limit(o.MaxDriverStep, nameof(o.MaxDriverStep), true);
+        if (o.MaxDriverEffort is { } limits)
+            foreach (var limit in limits) Limit(limit, nameof(o.MaxDriverEffort));
+        if (o.GripCapacities is { } caps)
+            foreach (var cap in caps)
+            {
+                ArgumentNullException.ThrowIfNull(cap);
+                Limit(cap.MaxForceN, nameof(cap.MaxForceN));
+                Limit(cap.MaxMomentNm, nameof(cap.MaxMomentNm));
+            }
         Limit(o.MemberRadiusM, nameof(o.MemberRadiusM));
         if (o.CapsulesPerMember is < 1 or > 4096)
             throw new ArgumentOutOfRangeException(nameof(o.CapsulesPerMember), "must be 1..4096");

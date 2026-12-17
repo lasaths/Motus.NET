@@ -160,4 +160,24 @@ public class FrameConnectionTests
         Near(5 * L / Sec.Wy, Beam(supports).Solve(load).MaxStressPa);
         Assert.True(double.IsNaN(Beam(supports, section: Sec with { Wy = 0 }).Solve(load).MaxStressPa));
     }
+
+    [Fact]
+    public void PureTorsionHasShearEvenWithoutBending()
+    {
+        var f = Beam(new[] { new FrameSupport("A") });
+        var result = f.Solve(new[] { new MemberWrench("AB", 1, 0, 0, 0, 10) });
+        Near(10 / (2 * Sec.Wy), result.MaxShearPa);
+    }
+
+    [Fact]
+    public void NominalPostCannotFitBelowSaggedTip()
+    {
+        var model = new FrameModel(new[] { new FrameNode("A", 0, 0, 1), new FrameNode("B", 2, 0, 1), new FrameNode("C", 2, 0, 0) },
+            new[] { new FrameMember("AB", "A", "B", Sec), new FrameMember("BC", "B", "C", Sec) },
+            new[] { new FrameSupport("A"), new FrameSupport("C") }, (0, 0, -9.81));
+        var staged = StagedFrame.Prepare(model, new[] { new AssemblyStage("beam", new[] { "AB" }),
+            new AssemblyStage("post", new[] { "BC" }) { FitToleranceM = 1e-6 } });
+        Assert.Equal(FrameStatus.IncompatibleAttachment, staged.Status);
+        Assert.Contains("length mismatch", staged.Note);
+    }
 }
