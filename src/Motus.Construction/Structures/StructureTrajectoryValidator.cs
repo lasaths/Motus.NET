@@ -127,7 +127,7 @@ public static class StructureTrajectoryValidator
             fk.ComputeLinkTransformsInto(q, mats);
             var refBase = Transforms.Multiply(refMember, Transforms.Inverse(Transforms.Multiply(mats[l0], g0.GripInLink)));
             var r = StructureMountedRobot.EvaluateGrips(frame, fk, masses, q, grips, o);
-            return (r.Status, r.Solution, r.RobotBase, r.LinkFrames, r.WithinLimits, r.Diagnostics, r.GripLoads ?? (IReadOnlyList<GripLoad>)Array.Empty<GripLoad>(), refBase);
+            return (r.Status, r.Solution, r.RobotBase, r.LinkFrames, r.WithinLimits, r.Diagnostics, r.GripLoads ?? (IReadOnlyList<GripLoad>)Array.Empty<GripLoad>(), r.ReferenceBase ?? refBase);
         });
     }
 

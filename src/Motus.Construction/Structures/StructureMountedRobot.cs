@@ -44,6 +44,7 @@ public sealed record CouplingOptions
     /// Optional limit on the stress indicator |N|/A + |My|/Wy + |Mz|/Wz (Pa); null = no check. Requires A, Wy and Wz for every member. Tubes use resultant bending.
     /// </summary>
     public double? MaxStressPa { get; init; }
+    public bool CheckSecondOrderDrift { get; init; }
     public double? MaxShearPa { get; init; }
     public double? MinBucklingFactor { get; init; }
 }
@@ -171,6 +172,21 @@ public static partial class StructureMountedRobot
         {
             ok = false;
             diagnostics.Add($"rotation {solution.MaxRotationRad:E3} rad over the limit {maxR:E3} rad");
+        }
+        if (o.CheckSecondOrderDrift)
+        {
+            var drift = solution.Frame.SecondOrderDrift(solution);
+            if (drift is null)
+            {
+                diagnostics.Add("second-order tangent unstable or mesh too coarse");
+                ok = false;
+            }
+            else if ((o.MaxTranslationM is { } t && drift.Value.TranslationM > t)
+                || (o.MaxRotationRad is { } r && drift.Value.RotationRad > r))
+            {
+                diagnostics.Add($"second-order drift exceeds limits ({drift.Value.TranslationM:G6} m, {drift.Value.RotationRad:G6} rad)");
+                ok = false;
+            }
         }
         if (o.MaxShearPa is { } shear && !(solution.MaxShearPa <= shear))
         {

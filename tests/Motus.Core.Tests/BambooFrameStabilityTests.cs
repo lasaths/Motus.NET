@@ -74,4 +74,16 @@ public class BambooFrameStabilityTests
         var robot = BambooFrameStability.Check(g, new[] { "AB" }, s, "AB");
         Assert.True(robot.MaxDeflectionM > 2 * self.MaxDeflectionM, $"{robot.Note} vs {self.Note}");
     }
+
+    [Fact]
+    public void FixedEndsStillHaveInteriorSagWithOneElement()
+    {
+        var graph = new BambooStructureGraph(
+            new[] { new BambooStructureGraph.Node("A", 0, 0, 0, true, "a"),
+                    new BambooStructureGraph.Node("B", 1, 0, 0, true, "b") },
+            new[] { new BambooStructureGraph.Edge("AB", "A", "B") });
+        var report = BambooFrameStability.Check(graph, new[] { "AB" }, new BambooFrameStability.Settings { ElementsPerMember = 1 });
+        Assert.True(report.MaxDeflectionM > 0 && double.IsFinite(report.MaxDeflectionM));
+        Assert.True(report.MaxStressPa > 0 && double.IsFinite(report.MaxStressPa));
+    }
 }

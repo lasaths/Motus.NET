@@ -141,4 +141,21 @@ public class StructuralFeasibilityCheckerTests
         Assert.Contains(report.Samples[5].Failures, x => x.Contains("grip 0"));
         Assert.Contains(report.Samples[5].Failures, x => x.Contains("driver 0"));
     }
+
+    [Fact]
+    public void LocalContactPreservesOtherBodiesAndReplacesOnlyDeclaredProxies()
+    {
+        var f = PreparedFrame.Prepare(LinearFrameTests.Cantilever(2, Tube));
+        var scene = new CollisionScene(new[] { CollisionObject.Sphere("old", new Frame(1, 0, 0), 0.1),
+            CollisionObject.Sphere("wall", new Frame(5, 0, 0), 0.1) });
+        var result = StructureTrajectoryValidator.DeformedScene(f, f.SelfWeight!, new TrajectoryCheckOptions {
+            MemberRadiusM = 0.03, StaticScene = scene, RigidMemberObjects = new HashSet<string> { "old" },
+            AllowedContacts = new[] { ("jaw", "AB", 1) }
+        });
+        Assert.DoesNotContain(result.Objects, obj => obj.Name == "old");
+        Assert.Contains(result.Objects, obj => obj.Name == "wall");
+        Assert.True(result.IsPairAllowed("jaw", "structure:AB:1"));
+        Assert.False(result.IsPairAllowed("elbow", "structure:AB:1"));
+        Assert.False(result.IsPairAllowed("jaw", "structure:AB:2"));
+    }
 }

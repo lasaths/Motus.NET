@@ -27,38 +27,8 @@ public sealed partial class PreparedFrame
         StructuralInputs.Iterations(maxIterations, nameof(maxIterations));
         StructuralInputs.Limit(relativeTolerance, nameof(relativeTolerance), true);
 
-        // −K_G per element in global node DOFs (positive for compression).
         var n = freeCount;
-        var h = new double[n, n];
-        var compression = false;
-        for (var ei = 0; ei < elements.Count; ei++)
-        {
-            var e = elements[ei];
-            var g = new double[12, 12];
-            foreach (var (a, b) in Spans(solution, ei, 0, 1))
-            {
-                var left = -SectionForces(e, solution, ei, a * e.L, true).N;
-                var right = -SectionForces(e, solution, ei, b * e.L, false).N;
-                compression |= Math.Max(left, right) > 0;
-                // Cubic Hermite slopes squared times linear axial force have degree five.
-                for (var k = -1; k <= 1; k++)
-                {
-                    var t = (1 + k * Math.Sqrt(0.6)) / 2;
-                    var weight = (k == 0 ? 8 : 5) / 18.0 * e.L * (b - a);
-                    var p = weight * ((1 - t) * left + t * right);
-                    var (_, d) = Shape(a + t * (b - a), e.L);
-                    for (var i = 0; i < 12; i++)
-                        for (var j = 0; j < 12; j++)
-                            g[i, j] += p * (d[1, i] * d[1, j] + d[2, i] * d[2, j]);
-                }
-            }
-            var transform = e.Idx is null ? e.T : FrameKernel.Multiply(SideMap(e), e.T);
-            var global = FrameKernel.Multiply(FrameKernel.Transpose(transform), FrameKernel.Multiply(g, transform));
-            int Index(int i) => map[(i < 6 ? e.A : e.B) * 6 + i % 6];
-            for (var i = 0; i < 12; i++)
-                for (var j = 0; j < 12; j++)
-                    if (Index(i) >= 0 && Index(j) >= 0) h[Index(i), Index(j)] += global[i, j];
-        }
+        var (h, compression) = GeometricStiffness(solution);
         if (!compression) return new BucklingResult(double.PositiveInfinity, true, 0, null);
         if (n == 0) return new BucklingResult(double.NaN, false, 0, null);
 
@@ -134,6 +104,90 @@ public sealed partial class PreparedFrame
                 }
         }
         return new BucklingResult(double.NaN, false, maxIterations, null);
+    }
+
+    (double[,] Matrix, bool Compression) GeometricStiffness(FrameSolution solution)
+    {
+        // −K_G per element in global node DOFs (positive for compression).
+        var n = freeCount;
+        var h = new double[n, n];
+        var compression = false;
+        for (var ei = 0; ei < elements.Count; ei++)
+        {
+            var e = elements[ei];
+            var g = new double[12, 12];
+            foreach (var (a, b) in Spans(solution, ei, 0, 1))
+            {
+                var left = -SectionForces(e, solution, ei, a * e.L, true).N;
+                var right = -SectionForces(e, solution, ei, b * e.L, false).N;
+                compression |= Math.Max(left, right) > 0;
+                // Cubic Hermite slopes squared times linear axial force have degree five.
+                for (var k = -1; k <= 1; k++)
+                {
+                    var t = (1 + k * Math.Sqrt(0.6)) / 2;
+                    var weight = (k == 0 ? 8 : 5) / 18.0 * e.L * (b - a);
+                    var p = weight * ((1 - t) * left + t * right);
+                    var (_, d) = Shape(a + t * (b - a), e.L);
+                    for (var i = 0; i < 12; i++)
+                        for (var j = 0; j < 12; j++)
+                            g[i, j] += p * (d[1, i] * d[1, j] + d[2, i] * d[2, j]);
+                }
+            }
+            var transform = e.Idx is null ? e.T : FrameKernel.Multiply(SideMap(e), e.T);
+            var global = FrameKernel.Multiply(FrameKernel.Transpose(transform), FrameKernel.Multiply(g, transform));
+            int Index(int i) => map[(i < 6 ? e.A : e.B) * 6 + i % 6];
+            for (var i = 0; i < 12; i++)
+                for (var j = 0; j < 12; j++)
+                    if (Index(i) >= 0 && Index(j) >= 0) h[Index(i), Index(j)] += global[i, j];
+        }
+        return (h, compression);
+    }
+
+    /// <summary>Small-displacement P-delta screen with axial forces held at their linear values.
+    /// Returns null if the tangent is unstable or there are insufficient elements.
+    /// This does not update grip sharing, staged preload or collision geometry.</summary>
+    public (double TranslationM, double RotationRad)? SecondOrderDrift(FrameSolution solution)
+    {
+        ArgumentNullException.ThrowIfNull(solution);
+        if (factor is null || solution.Frame.FactorKey != FactorKey)
+            throw new ArgumentException("expected a solution of this prepared frame", nameof(solution));
+        var (g, compression) = GeometricStiffness(solution);
+        if (!compression) return (solution.MaxTranslationM, solution.MaxRotationRad);
+        if (ne < 2 || freeCount == 0) return null;
+        // (K - G) du = G u. Recover the incremental elastic field with
+        // the same condensed end maps as the original load case.
+        var rhs = new double[freeCount];
+        var tangent = new double[freeCount, freeCount];
+        var u = new double[freeCount];
+        for (var d = 0; d < map.Length; d++) if (map[d] >= 0) u[map[d]] = solution.U[d];
+        for (var i = 0; i < freeCount; i++)
+            for (var j = 0; j < freeCount; j++)
+            {
+                rhs[i] += g[i, j] * u[j];
+                if (j > i) continue;
+                var entry = -g[i, j];
+                for (var k = 0; k <= j; k++) entry += factor[i, k] * factor[j, k];
+                tangent[i, j] = entry;
+            }
+        if (FrameKernel.Cholesky(tangent, (_, diag) => 1e-10 * Math.Abs(diag), out _) >= 0) return null;
+        var delta = FrameKernel.Solve(tangent, rhs);
+        var full = new double[map.Length];
+        for (var d = 0; d < map.Length; d++) if (map[d] >= 0) full[d] = delta[map[d]];
+        var sides = new double[elements.Count][];
+        var forces = new double[elements.Count][];
+        for (var i = 0; i < elements.Count; i++)
+        {
+            var e = elements[i];
+            var ends = new double[12];
+            Array.Copy(full, e.A * 6, ends, 0, 6);
+            Array.Copy(full, e.B * 6, ends, 6, 6);
+            sides[i] = Recover(e, FrameKernel.MultiplyVec(e.T, ends), null);
+            forces[i] = FrameKernel.MultiplyVec(e.Kl, sides[i]);
+        }
+        var increment = new FrameSolution(this, full, new(), 0, sides, forces,
+            new List<(double Xi, double[] F, double[] M)>?[elements.Count], new double[]?[elements.Count]);
+        var amplified = Sum(solution, increment);
+        return (amplified.MaxTranslationM, amplified.MaxRotationRad);
     }
 
     /// <summary>Element-side displacements from node-side ones without element loads: u_e = R u_n.</summary>

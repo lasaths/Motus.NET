@@ -53,6 +53,8 @@ public class MultiGripTests
         };
         var r = StructureMountedRobot.EvaluateGrips(frame, Body(), masses, Array.Empty<double>(), grips);
         Assert.Equal(FrameStatus.Success, r.Status);
+        Assert.InRange(r.ForceResidualN, 0, 1e-6);
+        Assert.InRange(r.MomentResidualNm, 0, 1e-6);
         // Statics: ΣF = W, Σ F y = W cy, Σ F x = W cx with pins at (1,0), (1,0.4), (1.3,0.2).
         var W = m * 9.81;
         var A = new[,] { { 1.0, 1, 1 }, { 0, 0.4, 0.2 }, { 1, 1, 1.3 } };

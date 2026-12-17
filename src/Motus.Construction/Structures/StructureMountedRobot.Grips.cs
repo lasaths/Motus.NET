@@ -42,7 +42,12 @@ public sealed record MultiGripResult(
     double[]? RobotBase,
     double[][]? LinkFrames,
     bool WithinLimits,
-    IReadOnlyList<string> Diagnostics);
+    IReadOnlyList<string> Diagnostics)
+{
+    public double ForceResidualN { get; init; } = double.NaN;
+    public double MomentResidualNm { get; init; } = double.NaN;
+    public double[]? ReferenceBase { get; init; }
+}
 
 public static partial class StructureMountedRobot
 {
@@ -85,15 +90,55 @@ public static partial class StructureMountedRobot
         var gripInRoot = grips.Select(g => Transforms.Multiply(mats[tree.IndexOfLink(g.Link)], g.GripInLink)).ToArray();
         var anchor = ReferenceGrip(grips);
         var baseRef = Transforms.Multiply(refPts[anchor].ReferenceFrame, Transforms.Inverse(gripInRoot[anchor]));
-        var gaps = new double[n][];
-        for (var i = 0; i < n; i++)
+        double[] Gap(double[] pose, int i)
         {
-            var w = Transforms.Multiply(baseRef, gripInRoot[i]);
+            var w = Transforms.Multiply(pose, gripInRoot[i]);
             var local = Transforms.Multiply(Transforms.Inverse(refPts[i].ReferenceFrame), w);
             var rot = Transforms.ToFrame(local);
             var sin = FrameSolution.Norm(rot.Qx, rot.Qy, rot.Qz);
             var scale = sin == 0 ? 0 : 2 * Math.Atan2(sin, Math.Abs(rot.Qw)) * Math.CopySign(1, rot.Qw) / sin;
-            var gap = gaps[i] = new[] { local[3], local[7], local[11], rot.Qx * scale, rot.Qy * scale, rot.Qz * scale };
+            return new[] { local[3], local[7], local[11], rot.Qx * scale, rot.Qy * scale, rot.Qz * scale };
+        }
+        // A pin or slider alone cannot define the root pose. Fit all rigid
+        // directions together, leaving unconstrained coordinates at their seed.
+        if (Enumerable.Range(0, 6).Any(d => !double.IsPositiveInfinity((grips[anchor].Stiffness ?? GripStiffness.Rigid)[d])))
+        {
+            for (var pass = 0; pass < 16; pass++)
+            {
+                var normal = new double[6, 6];
+                var rhsFit = new double[6];
+                for (var i = 0; i < n; i++)
+                {
+                    var gap = Gap(baseRef, i);
+                    var k = grips[i].Stiffness ?? GripStiffness.Rigid;
+                    var jac = new double[6, 6];
+                    for (var j = 0; j < 6; j++)
+                    {
+                        var step = new double[6];
+                        step[j] = 1e-7;
+                        var shifted = Gap(MoveRigid(baseRef, step), i);
+                        for (var d = 0; d < 6; d++) jac[d, j] = (shifted[d] - gap[d]) / step[j];
+                    }
+                    for (var d = 0; d < 6; d++)
+                    {
+                        if (!double.IsPositiveInfinity(k[d])) continue;
+                        for (var j = 0; j < 6; j++)
+                        {
+                            rhsFit[j] -= jac[d, j] * gap[d];
+                            for (var h = 0; h < 6; h++) normal[j, h] += jac[d, j] * jac[d, h];
+                        }
+                    }
+                }
+                for (var j = 0; j < 6; j++) normal[j, j] += 1e-9;
+                var correction = FrameKernel.SolveDense(normal, rhsFit);
+                if (correction is null || correction.Max(Math.Abs) < 1e-12) break;
+                baseRef = MoveRigid(baseRef, correction);
+            }
+        }
+        var gaps = new double[n][];
+        for (var i = 0; i < n; i++)
+        {
+            var gap = gaps[i] = Gap(baseRef, i);
             var stiffness = grips[i].Stiffness ?? GripStiffness.Rigid;
             for (var d = 0; d < 6; d++)
             {
@@ -227,10 +272,38 @@ public static partial class StructureMountedRobot
         var points = grips.Select(g => frame.EvaluateMember(final, g.MemberId, g.T)).ToList();
         robotBase = MoveRigid(baseRef, x);
         var linkFrames = mats.Select(m => Transforms.Multiply(robotBase, m)).ToArray();
+        double fxSum = -total * gx, fySum = -total * gy, fzSum = -total * gz;
+        double mxSum = 0, mySum = 0, mzSum = 0;
+        double xCom = 0, yCom = 0, zCom = 0;
+        foreach (var l in links)
+        {
+            Transforms.TransformPointInto(linkFrames[l.Index], l.X, l.Y, l.Z, out var a, out var b, out var c);
+            xCom += l.M * a; yCom += l.M * b; zCom += l.M * c;
+        }
+        com = total > 0 ? (xCom / total, yCom / total, zCom / total) : (robotBase[3], robotBase[7], robotBase[11]);
+        for (var i = 0; i < n; i++)
+        {
+            var pt = points[i].DeformedFrame;
+            double rx = pt[3] - com.Item1, ry = pt[7] - com.Item2, rz = pt[11] - com.Item3;
+            var f = loads[i].Force;
+            var m = loads[i].Moment;
+            fxSum += f.X; fySum += f.Y; fzSum += f.Z;
+            mxSum += m.X + ry * f.Z - rz * f.Y;
+            mySum += m.Y + rz * f.X - rx * f.Z;
+            mzSum += m.Z + rx * f.Y - ry * f.X;
+        }
+        var forceResidual = FrameSolution.Norm(fxSum, fySum, fzSum);
+        var momentResidual = FrameSolution.Norm(mxSum, mySum, mzSum);
         var ok = CheckLimits(final, o, diagnostics);
         if (!converged) diagnostics.Add($"coupling did not converge in {o.MaxIterations} iteration(s)");
+        if (!(forceResidual <= 1e-6 && momentResidual <= 1e-6))
+        {
+            diagnostics.Add($"unbalanced grip loads: {forceResidual:G5} N, {momentResidual:G5} Nm about COM");
+            converged = false;
+        }
         return new MultiGripResult(converged ? FrameStatus.Success : FrameStatus.NonConvergence, it, total, com, loads, final, points,
-            robotBase, linkFrames, ok && converged, diagnostics);
+            robotBase, linkFrames, ok && converged, diagnostics)
+            { ForceResidualN = forceResidual, MomentResidualNm = momentResidual, ReferenceBase = baseRef };
     }
 
     internal static int ReferenceGrip(IReadOnlyList<RobotGrip> grips) =>

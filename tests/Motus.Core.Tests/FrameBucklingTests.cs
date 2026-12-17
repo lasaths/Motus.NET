@@ -65,4 +65,30 @@ public class FrameBucklingTests
         var result = f.LinearBuckling(f.Solve(new[] { new MemberWrench("AB", 1, 0, 0, -P) }));
         Assert.False(result.Converged);
     }
+
+    [Fact]
+    public void CompressionAmplifiesDriftAndAnUnstableTangentFails()
+    {
+        var (f, _) = Column(null, -P);
+        var critical = Math.PI * Math.PI * Sec.EIy / (4 * L * L);
+        FrameSolution Case(double ratio) => f.Solve(new[] { new MemberWrench("AB", 1, 1, 0, -ratio * critical) });
+        var stable = Case(0.5);
+        var drift = f.SecondOrderDrift(stable);
+        Assert.True(drift.HasValue && drift.Value.TranslationM > stable.MaxTranslationM);
+        Assert.Null(f.SecondOrderDrift(Case(1.1)));
+    }
+
+    [Fact]
+    public void LargerTensileModeDoesNotHideForwardBuckling()
+    {
+        var f = PreparedFrame.Prepare(new FrameModel(
+            new[] { new FrameNode("A", 0, 0, 0), new FrameNode("B", 0, 0, L),
+                    new FrameNode("C", 1, 0, 0), new FrameNode("D", 1, 0, L) },
+            new[] { new FrameMember("AB", "A", "B", Sec), new FrameMember("CD", "C", "D", Sec) },
+            new[] { new FrameSupport("A"), new FrameSupport("C") }, (0, 0, 0)));
+        var solution = f.Solve(new[] { new MemberWrench("AB", 1, 0, 0, -P), new MemberWrench("CD", 1, 0, 0, 10 * P) });
+        var result = f.LinearBuckling(solution);
+        var critical = Math.PI * Math.PI * Sec.EIy / (4 * L * L);
+        Assert.True(result.Converged && Math.Abs(result.LoadFactor * P / critical - 1) < 1e-5);
+    }
 }

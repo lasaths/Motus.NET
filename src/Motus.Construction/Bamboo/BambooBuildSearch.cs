@@ -527,7 +527,7 @@ public static class BambooBuildSearch
         var after = staged.Stage(installed.Count - 1);
         var before = placed.Count == 0 ? null : id is null ? after : staged.Stage(placed.Count - 1);
         var limits = new CouplingOptions { MaxStressPa = s.MaxStressPa, MaxTranslationM = s.MaxDeflectionM,
-            MinBucklingFactor = s.MinBucklingFactor };
+            MinBucklingFactor = s.MinBucklingFactor, MaxShearPa = s.MaxShearPa, CheckSecondOrderDrift = s.CheckSecondOrderDrift };
         var body = new TreeForwardKinematics(new KinematicTree("body", new[] { new KinematicLink("body") },
             Array.Empty<KinematicJoint>(), 0, Array.Empty<int>()));
         var diagnostics = new List<string>();

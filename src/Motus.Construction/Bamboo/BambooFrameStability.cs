@@ -34,6 +34,8 @@ public static class BambooFrameStability
         /// Null distributes robot mass uniformly along the six segments.</summary>
         public Func<BambooIcdMotion.MotionKey, (double X, double Y, double Z)>? RobotComInBase { get; init; }
         public double? FitToleranceM { get; init; }
+        public bool CheckSecondOrderDrift { get; init; }
+        public double? MaxShearPa { get; init; }
         public double? MinBucklingFactor { get; init; }
         /// <summary>Reject a build state whose largest node displacement exceeds this (m).</summary>
         public double MaxDeflectionM { get; init; } = 0.005;
@@ -46,6 +48,7 @@ public static class BambooFrameStability
 
         internal Settings Validate()
         {
+            StructuralInputs.Limit(MaxShearPa, nameof(MaxShearPa));
             StructuralInputs.Limit(FitToleranceM, nameof(FitToleranceM));
             StructuralInputs.Limit(MinBucklingFactor, nameof(MinBucklingFactor), true);
             if (!(YoungModulusPa > 0) || !double.IsFinite(YoungModulusPa)) throw new ArgumentOutOfRangeException(nameof(YoungModulusPa));
@@ -104,12 +107,12 @@ public static class BambooFrameStability
         var frame = Prepare(graph, edges, s);
         if (frame.Status != FrameStatus.Success)
             return new Report(false, double.PositiveInfinity, double.PositiveInfinity, frame.Note);
-        if (s.MinBucklingFactor is { } min)
-        {
-            var result = frame.LinearBuckling(frame.SelfWeight!);
-            if (!result.Converged || !(result.LoadFactor >= min))
-                return new Report(false, frame.SelfWeight!.MaxTranslationM, frame.SelfWeight.MaxStressPa, "buckling factor insufficient or unresolved");
-        }
+        var limits = new CouplingOptions { MinBucklingFactor = s.MinBucklingFactor,
+            MaxShearPa = s.MaxShearPa, CheckSecondOrderDrift = s.CheckSecondOrderDrift,
+            MaxTranslationM = s.CheckSecondOrderDrift ? s.MaxDeflectionM : null };
+        var diagnostics = new List<string>();
+        if (!StructureMountedRobot.CheckLimits(frame.SelfWeight!, limits, diagnostics))
+            return new Report(false, frame.SelfWeight!.MaxTranslationM, frame.SelfWeight.MaxStressPa, string.Join("; ", diagnostics));
         var maxD = frame.SelfWeight!.MaxTranslationM;
         var maxS = frame.SelfWeight.MaxStressPa;
         if (clampedMember is not null)
@@ -119,12 +122,8 @@ public static class BambooFrameStability
             {
                 var t = k / (2.0 * s.ElementsPerMember);
                 var result = frame.Solve(new[] { new MemberWrench(clampedMember, t, 0, -w, 0) });
-                if (s.MinBucklingFactor is { } target)
-                {
-                    var mode = frame.LinearBuckling(result);
-                    if (!mode.Converged || !(mode.LoadFactor >= target))
-                        return new Report(false, result.MaxTranslationM, result.MaxStressPa, "buckling factor insufficient or unresolved");
-                }
+                if (!StructureMountedRobot.CheckLimits(result, limits, diagnostics))
+                    return new Report(false, result.MaxTranslationM, result.MaxStressPa, string.Join("; ", diagnostics));
                 maxD = Math.Max(maxD, result.MaxTranslationM);
                 maxS = Math.Max(maxS, result.MaxStressPa);
             }
