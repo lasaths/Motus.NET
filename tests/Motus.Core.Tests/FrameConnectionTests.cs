@@ -142,4 +142,22 @@ public class FrameConnectionTests
         Assert.False(fail.WithinLimits);
         Assert.Contains(fail.Diagnostics, m => m.Contains("stress"));
     }
+
+    [Fact]
+    public void MixedLoadingFindsPeakBetweenLoadStations()
+    {
+        var f = Beam(new[] { new FrameSupport("A"), new FrameSupport("B") },
+            FrameEndConnection.Pinned, FrameEndConnection.Pinned, Sec with { MassPerMetre = 1 }, 1, -1);
+        var s = f.Solve(new[] { new MemberWrench("AB", 0.25, 0, 0, -1) });
+        Near(0.1953125 * L * L / Sec.Wy, s.MaxStressPa);
+    }
+
+    [Fact]
+    public void CircularBendingIsInvariantAndPartialSectionsAreUnknown()
+    {
+        var load = new[] { new MemberWrench("AB", 1, 0, 3, 4) };
+        var supports = new[] { new FrameSupport("A") };
+        Near(5 * L / Sec.Wy, Beam(supports).Solve(load).MaxStressPa);
+        Assert.True(double.IsNaN(Beam(supports, section: Sec with { Wy = 0 }).Solve(load).MaxStressPa));
+    }
 }

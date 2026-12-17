@@ -23,6 +23,7 @@ internal static class StructuralInputs
         Limit(o.RotationTolRad, nameof(o.RotationTolRad), true);
         Limit(o.MaxTranslationM, nameof(o.MaxTranslationM));
         Limit(o.MaxRotationRad, nameof(o.MaxRotationRad));
+        Limit(o.MinBucklingFactor, nameof(o.MinBucklingFactor), true);
         Limit(o.MaxStressPa, nameof(o.MaxStressPa));
     }
 

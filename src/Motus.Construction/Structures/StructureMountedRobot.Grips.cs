@@ -83,22 +83,26 @@ public static partial class StructureMountedRobot
         var n = grips.Count;
         var refPts = grips.Select(g => frame.EvaluateMember(self, g.MemberId, g.T)).ToArray();
         var gripInRoot = grips.Select(g => Transforms.Multiply(mats[tree.IndexOfLink(g.Link)], g.GripInLink)).ToArray();
-        var baseRef = Transforms.Multiply(refPts[0].ReferenceFrame, Transforms.Inverse(gripInRoot[0]));
-
-        // Compatibility in the reference state.
-        for (var i = 1; i < n; i++)
+        var anchor = ReferenceGrip(grips);
+        var baseRef = Transforms.Multiply(refPts[anchor].ReferenceFrame, Transforms.Inverse(gripInRoot[anchor]));
+        var gaps = new double[n][];
+        for (var i = 0; i < n; i++)
         {
             var w = Transforms.Multiply(baseRef, gripInRoot[i]);
-            var rf = refPts[i].ReferenceFrame;
-            var dp = FrameSolution.Norm(w[3] - rf[3], w[7] - rf[7], w[11] - rf[11]);
-            var tr = 0.0;
-            for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) tr += w[r * 4 + c] * rf[r * 4 + c];
-            var angle = Math.Acos(Math.Clamp((tr - 1) / 2, -1, 1));
-            var k = grips[i].Stiffness ?? GripStiffness.Rigid;
-            var rotHeld = k.Krx > 0 || k.Kry > 0 || k.Krz > 0;
-            if (dp > compatibilityTolM || (rotHeld && angle > compatibilityTolRad))
-                return Fail(FrameStatus.IncompatibleAttachment,
-                    $"grip {i} on '{grips[i].MemberId}' is {dp * 1000:F2} mm / {angle:F3} rad from its member point; FK and structure do not close the loop");
+            var local = Transforms.Multiply(Transforms.Inverse(refPts[i].ReferenceFrame), w);
+            var rot = Transforms.ToFrame(local);
+            var sin = FrameSolution.Norm(rot.Qx, rot.Qy, rot.Qz);
+            var scale = sin == 0 ? 0 : 2 * Math.Atan2(sin, Math.Abs(rot.Qw)) * Math.CopySign(1, rot.Qw) / sin;
+            var gap = gaps[i] = new[] { local[3], local[7], local[11], rot.Qx * scale, rot.Qy * scale, rot.Qz * scale };
+            var stiffness = grips[i].Stiffness ?? GripStiffness.Rigid;
+            for (var d = 0; d < 6; d++)
+            {
+                if (!double.IsPositiveInfinity(stiffness[d])) continue;
+                if (Math.Abs(gap[d]) > (d < 3 ? compatibilityTolM : compatibilityTolRad))
+                    return Fail(FrameStatus.IncompatibleAttachment,
+                        $"grip {i} on '{grips[i].MemberId}', local DOF {d}: FK and structure do not close the loop");
+                gap[d] = 0; // accepted rigid mounting tolerance
+            }
         }
 
         // Grip compliance C (6n × 6n, global) from unit wrenches on the prepared factor. Cached for each grip set.
@@ -170,9 +174,20 @@ public static partial class StructureMountedRobot
                         for (var r = 0; r < 6; r++) gc[r] = G[r, c];
                         A[row, 6 * n + c] -= ToLocal(i, gc)[dl];
                     }
-                    rhs[row] = -a0l[dl];
+                    rhs[row] = gaps[i][dl] - a0l[dl];
                 }
-                // Equilibrium rows: Σ Gᵢᵀ Rᵢ λ_local = W
+                // Balance moments at the displaced member points. Keep the compatibility
+                // matrix linear, but refresh each moment arm from the preceding solution.
+                for (var j = 0; j < 6 * n; j++)
+                {
+                    rix += C[6 * i, j] * lambda[j];
+                    riy += C[6 * i + 1, j] * lambda[j];
+                    riz += C[6 * i + 2, j] * lambda[j];
+                }
+                rix += a0.Displacement.X - x[0];
+                riy += a0.Displacement.Y - x[1];
+                riz += a0.Displacement.Z - x[2];
+                G[0, 4] = riz; G[0, 5] = -riy; G[1, 3] = -riz; G[1, 5] = rix; G[2, 3] = riy; G[2, 4] = -rix;
                 for (var el = 0; el < 6; el++)
                 {
                     var e = new double[6]; e[el] = 1;
@@ -189,16 +204,22 @@ public static partial class StructureMountedRobot
             var sol = FrameKernel.SolveDense(A, rhs);
             if (sol is null)
                 return Fail(FrameStatus.Mechanism, "the grips cannot carry the robot (singular load sharing: too many released DOFs or a rigid robot on rigid supports)");
-            var dx = 0.0;
-            for (var r = 0; r < 6; r++) dx = Math.Max(dx, Math.Abs(sol[6 * n + r] - x[r]));
+            double Change(int d) => FrameSolution.Norm(sol[6 * n + d] - x[d],
+                sol[6 * n + d + 1] - x[d + 1], sol[6 * n + d + 2] - x[d + 2]);
+            converged = it > 1 && Change(0) <= o.TranslationTolM && Change(3) <= o.RotationTolRad;
             for (var r = 0; r < 6; r++) x[r] = sol[6 * n + r];
             for (var i = 0; i < n; i++)
             {
                 var l6 = new double[6];
                 Array.Copy(sol, 6 * i, l6, 0, 6);
-                Array.Copy(ToGlobal(i, l6), 0, lambda, 6 * i, 6);
+                var updated = ToGlobal(i, l6);
+                for (var d = 0; d < 6; d++)
+                {
+                    if (Math.Abs(updated[d] - lambda[6 * i + d]) > 1e-8 * Math.Max(1, Math.Abs(updated[d]))) converged = false;
+                    lambda[6 * i + d] = updated[d];
+                }
             }
-            converged = it > 1 && dx <= Math.Min(o.TranslationTolM, o.RotationTolRad);
+
         }
 
         var loads = grips.Select((g, i) => new GripLoad(g.MemberId, g.T, (lambda[6 * i], lambda[6 * i + 1], lambda[6 * i + 2]), (lambda[6 * i + 3], lambda[6 * i + 4], lambda[6 * i + 5]))).ToList();
@@ -211,6 +232,12 @@ public static partial class StructureMountedRobot
         return new MultiGripResult(converged ? FrameStatus.Success : FrameStatus.NonConvergence, it, total, com, loads, final, points,
             robotBase, linkFrames, ok && converged, diagnostics);
     }
+
+    internal static int ReferenceGrip(IReadOnlyList<RobotGrip> grips) =>
+        Enumerable.Range(0, grips.Count)
+            .OrderByDescending(i => Enumerable.Range(0, 6).Count(d => double.IsPositiveInfinity((grips[i].Stiffness ?? GripStiffness.Rigid)[d])))
+            .ThenBy(i => grips[i].MemberId, StringComparer.Ordinal).ThenBy(i => grips[i].T)
+            .ThenBy(i => grips[i].Link, StringComparer.Ordinal).First();
 
     static readonly ConditionalWeakTable<object, ConcurrentDictionary<string, double[,]>> ComplianceCache = new();
     const int MaxCachedGripSets = 64;

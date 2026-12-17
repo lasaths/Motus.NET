@@ -195,4 +195,20 @@ public class MultiGripTests
         }
         return x;
     }
+
+    [Fact]
+    public void ReleasedTranslationAndRollAreIndependentOfGripOrder()
+    {
+        var f = PreparedFrame.Prepare(Cantilevers(Tube, (0, 0, 1, 0), (0, 0.4, 1, 0.4)));
+        var rigid = new RobotGrip("C0", 1, "body", Transforms.Identity());
+        var slide = new RobotGrip("C1", 1, "body", Transforms.FromRpy(0.005, 0.4, 0, 0.1, 0, 0),
+            GripStiffness.Rigid with { Kx = 0, Krx = 0 });
+        MultiGripResult Run(params RobotGrip[] grips) => StructureMountedRobot.EvaluateGrips(f, Body(),
+            new[] { new LinkMass("body", 1) }, Array.Empty<double>(), grips);
+        var a = Run(rigid, slide);
+        var b = Run(slide, rigid);
+        Assert.Equal(FrameStatus.Success, a.Status);
+        Assert.Equal(FrameStatus.Success, b.Status);
+        Assert.Equal(a.GripLoads[0].Force.Z, b.GripLoads[1].Force.Z, 7);
+    }
 }

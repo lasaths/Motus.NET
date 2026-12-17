@@ -37,6 +37,12 @@ public sealed record TrajectoryCheckOptions
     public double MemberRadiusM { get; init; }
     /// <summary>Capsules per member along the deformed centreline.</summary>
     public int CapsulesPerMember { get; init; } = 4;
+    /// <summary>Fail closed unless all members are represented and the checker accepts a deformed base.</summary>
+    public bool RequireDeformedStructure { get; init; }
+    /// <summary>Names of rigid proxies replaced by the deformed members.</summary>
+    public IReadOnlySet<string>? RigidMemberObjects { get; init; }
+    /// <summary>Permit contact only for the specified robot body and chord on the given member.</summary>
+    public IReadOnlyList<(string Body, string Member, int Chord)> AllowedContacts { get; init; } = Array.Empty<(string, string, int)>();
     /// <summary>Members left out of the collision scene (for example the gripped members).</summary>
     public IReadOnlySet<string>? MembersExcludedFromCollision { get; init; }
 }
@@ -106,7 +112,7 @@ public static class StructureTrajectoryValidator
     {
         StructuralInputs.Validate(grips);
         var self = frame.SelfWeight ?? throw new InvalidOperationException(frame.Note);
-        var g0 = grips[0];
+        var g0 = grips[StructureMountedRobot.ReferenceGrip(grips)];
         var l0 = fk.Tree.IndexOfLink(g0.Link);
         var refMember = frame.EvaluateMember(self, g0.MemberId, g0.T).ReferenceFrame;
         var mats = NewMats(fk);
@@ -138,6 +144,9 @@ public static class StructureTrajectoryValidator
         ArgumentNullException.ThrowIfNull(path);
         var o = options ?? new TrajectoryCheckOptions();
         StructuralInputs.Validate(o);
+        if (o.RequireDeformedStructure && (o.Collision is null || Scope(frame, o) != StructureCollisionScope.DeformedCapsuleScreen
+            || o.MembersExcludedFromCollision is { Count: > 0 }))
+            throw new ArgumentException("deformed collision requires a base-aware checker, positive radius and all members");
         if (path.Count == 0) throw new ArgumentException("at least one joint sample is required", nameof(path));
         var (links, total, warnings) = StructureMountedRobot.MassList(fk.Tree, masses);
         var missing = links.Select(l => l.Index).Distinct().Count() < fk.LinkCount;
@@ -231,7 +240,15 @@ public static class StructureTrajectoryValidator
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(solution);
         StructuralInputs.Validate(options);
-        var objects = new List<CollisionObject>(options.StaticScene?.Objects ?? Array.Empty<CollisionObject>());
+        if (solution.Frame.FactorKey != frame.FactorKey) throw new ArgumentException("solution belongs to another frame");
+        var objects = new List<CollisionObject>();
+        foreach (var obj in options.StaticScene?.Objects ?? Array.Empty<CollisionObject>())
+        {
+            if (options.MemberRadiusM > 0 && options.RigidMemberObjects?.Contains(obj.Name) == true) continue;
+            if (options.MemberRadiusM > 0 && obj.Name.StartsWith("structure:", StringComparison.Ordinal))
+                throw new ArgumentException($"duplicate structure proxy {obj.Name}; declare it in RigidMemberObjects");
+            objects.Add(obj);
+        }
         if (options.MemberRadiusM > 0)
         {
             var n = options.CapsulesPerMember;
@@ -253,7 +270,15 @@ public static class StructureTrajectoryValidator
                 }
             }
         }
-        return new CollisionScene(objects, options.StaticScene?.AllowedPairs);
+        var pairs = options.StaticScene?.AllowedPairs.ToList() ?? new List<(string, string)>();
+        foreach (var (body, member, chord) in options.AllowedContacts)
+        {
+            var name = $"structure:{member}:{chord}";
+            if (string.IsNullOrWhiteSpace(body) || !objects.Any(obj => obj.Name == name))
+                throw new ArgumentException($"invalid contact on {name}");
+            pairs.Add((body, name));
+        }
+        return new CollisionScene(objects, pairs);
     }
 
     /// <summary>Unit quaternion that turns +Z onto the unit vector (dx, dy, dz).</summary>

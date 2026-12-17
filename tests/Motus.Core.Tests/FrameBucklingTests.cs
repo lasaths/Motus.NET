@@ -47,4 +47,22 @@ public class FrameBucklingTests
         var (f, s) = Column(null, P);
         Assert.True(double.IsPositiveInfinity(f.LinearBuckling(s).LoadFactor));
     }
+
+    [Fact]
+    public void CompressionBeforeMidpointIsIntegrated()
+    {
+        var (original, _) = Column(null, -P);
+        var f = PreparedFrame.Prepare(original.Model with { ElementsPerMember = 1 });
+        var result = f.LinearBuckling(f.Solve(new[] { new MemberWrench("AB", 0.25, 0, 0, -P) }));
+        Assert.True(result.Converged && double.IsFinite(result.LoadFactor) && result.LoadFactor > 0);
+    }
+
+    [Fact]
+    public void CompressedColumnWithNoLateralModeIsUnresolved()
+    {
+        var (original, _) = Column(FrameEndConnection.Pinned, -P);
+        var f = PreparedFrame.Prepare(original.Model with { ElementsPerMember = 1 });
+        var result = f.LinearBuckling(f.Solve(new[] { new MemberWrench("AB", 1, 0, 0, -P) }));
+        Assert.False(result.Converged);
+    }
 }

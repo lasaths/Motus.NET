@@ -114,4 +114,14 @@ public class StructuralFeasibilityCheckerTests
         Assert.True(v.Validate(plan.Trajectory!, new TrajectoryValidationOptions { CollisionChecker = loose, CollisionScene = new CollisionScene() }).IsValid);
         Assert.False(v.Validate(plan.Trajectory!, new TrajectoryValidationOptions { CollisionChecker = strict, CollisionScene = new CollisionScene() }).IsValid);
     }
+
+    [Fact]
+    public void RequiredGeometryRejectsRigidFallback()
+    {
+        var f = PreparedFrame.Prepare(LinearFrameTests.Cantilever(2, Tube));
+        var options = new TrajectoryCheckOptions { RequireDeformedStructure = true, MemberRadiusM = 0.03 };
+        Assert.Throws<ArgumentException>(() => new StructuralFeasibilityChecker(new AlwaysFree(), f, Arm(), Masses, At, options));
+        Assert.Throws<ArgumentException>(() => new StructuralFeasibilityChecker(new BaseRecorder(), f, Arm(), Masses, At,
+            options with { MemberRadiusM = 0 }));
+    }
 }

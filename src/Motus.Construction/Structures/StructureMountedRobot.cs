@@ -43,6 +43,7 @@ public sealed record CouplingOptions
     /// <summary>
     /// Optional limit on the stress indicator |N|/A + |My|/Wy + |Mz|/Wz (Pa); null = no check. Requires A, Wy and Wz for every member. Tubes use resultant bending.
     /// </summary>
+    public double? MinBucklingFactor { get; init; }
     public double? MaxStressPa { get; init; }
 }
 
@@ -169,6 +170,16 @@ public static partial class StructureMountedRobot
         {
             ok = false;
             diagnostics.Add($"rotation {solution.MaxRotationRad:E3} rad over the limit {maxR:E3} rad");
+        }
+        if (o.MinBucklingFactor is { } minimum)
+        {
+            var buckling = solution.Frame.LinearBuckling(solution);
+            if (!buckling.Converged || !(buckling.LoadFactor >= minimum))
+            {
+                ok = false;
+                diagnostics.Add(buckling.Converged ? $"buckling factor {buckling.LoadFactor:G5} below {minimum:G5}"
+                    : "buckling mode unresolved; refine the frame mesh");
+            }
         }
         if (o.MaxStressPa is { } maxS)
         {

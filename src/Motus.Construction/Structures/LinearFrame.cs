@@ -818,8 +818,6 @@ public sealed partial class PreparedFrame
         return (-fx, -my, -mz);
     }
 
-    /// <summary>Axial force at the element mid-point (tension positive).</summary>
-    static double MidAxialForce(Elem e, FrameSolution s, int ei) => SectionForces(e, s, ei, e.L / 2, false).N;
 
     /// <summary>
     /// Element interpolation at ξ: rows of <c>n</c> give local u, v, w; rows of <c>dn</c> give θx, θy (= −w′), θz (= v′),
