@@ -23,9 +23,9 @@ public class BambooFrameStabilityTests
         Assert.True(self.Ok, self.Note);
         Assert.Equal(w * Math.Pow(L, 4) / (8 * ei), self.MaxDeflectionM, 0.03 * self.MaxDeflectionM);
 
-        // Robot load: the worst interior node is the one next to the tip, a (1 − 1/16) L lever.
+        // Robot load: the tip governs.
         var robot = BambooFrameStability.Check(Cantilever(L), new[] { "AB" }, s, "AB");
-        var a = L * 15 / 16;
+        var a = L;
         var p = s.RobotMassKg * 9.81;
         var expected = p * a * a * (3 * L - a) / (6 * ei) + w * Math.Pow(L, 4) / (8 * ei);
         Assert.Equal(expected, robot.MaxDeflectionM, 0.03 * expected);

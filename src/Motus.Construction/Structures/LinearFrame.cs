@@ -47,10 +47,12 @@ public sealed record FrameSection(double EA, double EIy, double EIz, double GJ, 
         var ri = Math.Max(0, outerRadiusM - wallM);
         var a = Math.PI * (outerRadiusM * outerRadiusM - ri * ri);
         var i = Math.PI / 4 * (Math.Pow(outerRadiusM, 4) - Math.Pow(ri, 4));
-        return new FrameSection(youngPa * a, youngPa * i, youngPa * i, shearPa * 2 * i, densityKgM3 * a, a, i / outerRadiusM, i / outerRadiusM);
+        return new FrameSection(youngPa * a, youngPa * i, youngPa * i, shearPa * 2 * i, densityKgM3 * a, a, i / outerRadiusM, i / outerRadiusM) { Circular = true };
     }
 
     /// <summary>True when at least one stress term (A, Wy or Wz) is set.</summary>
+    public bool Circular { get; init; }
+    public bool HasCompleteStressData => AreaM2 > 0 && Wy > 0 && Wz > 0;
     public bool HasStressData => AreaM2 > 0 || Wy > 0 || Wz > 0;
 
     internal void Validate(string member)
@@ -181,8 +183,8 @@ public sealed class FrameSolution
     /// <summary>|K u − f| / |f| on the free DOFs (0 when there is no load).</summary>
     public double RelativeResidual { get; }
     /// <summary>
-    /// Largest stress indicator |N|/A + |My|/Wy + |Mz|/Wz (Pa) at element ends, element mid-points and point loads.
-    /// NaN when no section has stress data.
+    /// Upper bound on peak axial plus bending stress (Pa). Tubes use resultant bending.
+    /// NaN if any member lacks area or either section modulus.
     /// </summary>
     public double MaxStressPa { get; }
     /// <summary>Member with <see cref="MaxStressPa"/>, or null.</summary>
@@ -754,30 +756,42 @@ public sealed partial class PreparedFrame
         for (var ei = 0; ei < elements.Count; ei++)
         {
             var e = elements[ei];
-            if (!e.Section.HasStressData) continue;
-            var xs = new List<(double X, bool Incl)> { (0, false), (e.L / 2, false), (e.L, true) };
-            if (s.Points[ei] is { } pts) foreach (var p in pts) { xs.Add((p.Xi * e.L, false)); xs.Add((p.Xi * e.L, true)); }
-            foreach (var (x, incl) in xs)
+            if (!e.Section.HasCompleteStressData) return (double.NaN, Model.Members[e.Member].Id);
+            foreach (var (a, b) in Spans(s, ei, 0, 1))
             {
-                var v = SectionStress(e, s, ei, x, incl);
+                // N is linear and bending moments are quadratic between load jumps.
+                Vector At(double t, bool after)
+                {
+                    var (n, y, z) = SectionForces(e, s, ei, t * e.L, after);
+                    return new Vector(n / e.Section.AreaM2, y / e.Section.Wy, z / e.Section.Wz);
+                }
+                var left = At(a, true);
+                var right = At(b, false);
+                var control = 2 * At((a + b) / 2, false) - 0.5 * (left + right);
+                var v = StressBound(left, control, right, e.Section.Circular, 0);
                 if (double.IsNaN(best) || v > best) { best = v; member = Model.Members[e.Member].Id; }
             }
         }
         return (best, member);
     }
 
-    static double SectionStress(Elem e, FrameSolution s, int ei, double x, bool includeAtX)
+    // Convex stress measure on a quadratic Bezier segment. The control polygon
+    // bounds the entire span, including extrema between the sampling stations.
+    static double StressBound(Vector a, Vector b, Vector c, bool circular, int depth)
     {
-        var (n, my, mz) = SectionForces(e, s, ei, x, includeAtX);
-        var sec = e.Section;
-        double sigma = 0;
-        if (sec.AreaM2 > 0) sigma += Math.Abs(n) / sec.AreaM2;
-        if (sec.Wy > 0) sigma += Math.Abs(my) / sec.Wy;
-        if (sec.Wz > 0) sigma += Math.Abs(mz) / sec.Wz;
-        return sigma;
+        double Stress(Vector v) => Math.Abs(v.X) + (circular
+            ? double.Hypot(v.Y, v.Z) : Math.Abs(v.Y) + Math.Abs(v.Z));
+        var end = Math.Max(Stress(a), Stress(c));
+        var upper = Math.Max(end, Stress(b));
+        if (!double.IsFinite(upper)) throw new ArithmeticException("non-finite stress");
+        if (depth >= 24 || upper <= end * (1 + 1e-10) + 1e-8) return upper;
+        var l = 0.5 * (a + b);
+        var r = 0.5 * (b + c);
+        var mid = 0.5 * (l + r);
+        return Math.Max(StressBound(a, l, mid, circular, depth + 1),
+                        StressBound(mid, r, c, circular, depth + 1));
     }
 
-    /// <summary>Axial force N (tension positive) and bending moments at x of element <paramref name="ei"/>, local axes.</summary>
     static (double N, double My, double Mz) SectionForces(Elem e, FrameSolution s, int ei, double x, bool includeAtX)
     {
         // Free body [0, x]: end force at 0, loads inside, uniform load; the section action is −(sum).

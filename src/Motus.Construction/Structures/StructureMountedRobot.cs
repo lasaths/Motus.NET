@@ -41,7 +41,7 @@ public sealed record CouplingOptions
     /// <summary>Optional limit on the largest structure rotation (rad); null = no check.</summary>
     public double? MaxRotationRad { get; init; }
     /// <summary>
-    /// Optional limit on the stress indicator |N|/A + |My|/Wy + |Mz|/Wz (Pa); null = no check. Needs section A or W values.
+    /// Optional limit on the stress indicator |N|/A + |My|/Wy + |Mz|/Wz (Pa); null = no check. Requires A, Wy and Wz for every member. Tubes use resultant bending.
     /// </summary>
     public double? MaxStressPa { get; init; }
 }
@@ -175,7 +175,7 @@ public static partial class StructureMountedRobot
             if (double.IsNaN(solution.MaxStressPa))
             {
                 ok = false;
-                diagnostics.Add("stress limit set, but no section has area or section modulus data");
+                diagnostics.Add($"stress unavailable: member {solution.MaxStressMember} requires area, Wy and Wz");
             }
             else if (solution.MaxStressPa > maxS)
             {
