@@ -70,6 +70,9 @@ public static class BambooIcdMotion
 
     public sealed class MotionKey
     {
+        internal Frame? PayloadInRight { get; init; }
+        internal IReadOnlyList<CollisionObject>? StructuralEnvironment { get; init; }
+        internal string? ReleasedMember { get; init; }
         public double T { get; set; }
         public string Label { get; set; } = "Home";
         public double[] Q { get; set; } = HomeDeg.ToArray();

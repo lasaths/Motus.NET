@@ -258,7 +258,7 @@ public static class BambooBuildSearch
 
         var frontier = new BambooFrontier(graph, grid, o, relayOptions, layoutId, Log);
         if (o.PlacedFootholds) Log("placed footholds: every placed member may be clamped (approximate for pin-joint mechanisms)");
-        var p = new BambooTrussPlanner(cell, o.PlacedFootholds ? MotionConstraints.Current with { FixedMemberRule = false } : null) { TransitCache = new() };
+        var p = new BambooTrussPlanner(cell, o.PlacedFootholds ? MotionConstraints.Current with { FixedMemberRule = false } : null) { TransitCache = new(), CaptureStructuralScene = stability?.CheckDeformedCollisions == true };
         if (!p.Start()) { Log("planner start failed: " + p.Error); return new Result(new(), new(), lines, false, 0, 0, clock.Elapsed.TotalSeconds) { StopReason = "planner start failed: " + p.Error }; }
         var adapter = new Adapter(p, frontier, graph, o, stability, Log);
         var r = new BacktrackSearch<Move, Choice, BambooTrussPlanner.DeepCheckpoint>(adapter, adapter, adapter,
@@ -532,43 +532,100 @@ public static class BambooBuildSearch
             Array.Empty<KinematicJoint>(), 0, Array.Empty<int>()));
         var diagnostics = new List<string>();
         if (!StructureMountedRobot.CheckLimits(after.SelfWeight!, limits, diagnostics)) return string.Join("; ", diagnostics);
+        var released = id is null;
+        var lastRelease = id is null ? -1 : p.Keys.FindLastIndex(k => k.Hold == 2 && k.ReleasedMember == id);
         for (var i = firstKey; i < p.Keys.Count; i++)
         {
             var key = p.Keys[i];
+            var previous = i > 0 ? p.Keys[i - 1] : key;
             var on = key.BaseOn?.StartsWith("placed-", StringComparison.Ordinal) == true ? key.BaseOn[7..] : key.BaseOn;
-            if (on is null || !members.Contains(on)) continue;
-            if (!installed.Contains(on) || key.BaseWorld is null || key.Base is not ("L" or "R"))
+            var onMember = on is not null && members.Contains(on);
+            if (key.BaseWorld is null || key.Base is not ("L" or "R") || (onMember && !installed.Contains(on!)))
                 return $"invalid clamp state on {on}";
-            var frame = on == id ? after : before!;
-            var edge = graph.EdgeOf(on);
-            var a = graph.Nodes.Single(v => v.Name == edge.A);
-            var b = graph.Nodes.Single(v => v.Name == edge.B);
-            var pos = K.Pos(key.BaseWorld);
-            double dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z;
-            var t = Math.Clamp(((pos.X - a.X) * dx + (pos.Y - a.Y) * dy + (pos.Z - a.Z) * dz)
-                / (dx * dx + dy * dy + dz * dz), 0, 1);
-            var reference = frame.EvaluateMember(frame.SelfWeight!, on, t).ReferenceFrame;
-            var attachment = new RobotAttachment(on, t, K.Mul(K.Inv(reference), key.BaseWorld));
+            released |= i == lastRelease;
+            var frame = released || on == id ? after : before;
+            if (frame is null || (!onMember && !s.CheckDeformedCollisions)) continue;
+            RobotAttachment? attachment = null;
+            if (onMember)
+            {
+                var edge = graph.EdgeOf(on!);
+                var a = graph.Nodes.Single(v => v.Name == edge.A);
+                var b = graph.Nodes.Single(v => v.Name == edge.B);
+                var pos = K.Pos(key.BaseWorld);
+                double dx = b.X - a.X, dy = b.Y - a.Y, dz = b.Z - a.Z;
+                var t = Math.Clamp(((pos.X - a.X) * dx + (pos.Y - a.Y) * dy + (pos.Z - a.Z) * dz)
+                    / (dx * dx + dy * dy + dz * dz), 0, 1);
+                var reference = frame.EvaluateMember(frame.SelfWeight!, on!, t).ReferenceFrame;
+                attachment = new RobotAttachment(on!, t, K.Mul(K.Inv(reference), key.BaseWorld));
+            }
             var root = key.Base == "L" ? K.Gripper.L : K.Gripper.R;
-            var start = i > 0 ? p.Keys[i - 1].Q : key.Q;
+            var start = previous.Q;
             var count = Math.Max(1, (int)Math.Ceiling(K.JointDist(start, key.Q) / p.VerifyStepDeg));
             for (var step = 0; step <= count; step++)
             {
-                var q = start.Select((v, j) => v + (key.Q[j] - v) * step / count).ToArray();
+                var u = (double)step / count;
+                var q = start.Select((v, j) => v + (key.Q[j] - v) * u).ToArray();
                 var sample = new BambooIcdMotion.MotionKey { Q = q, Base = key.Base, BaseWorld = key.BaseWorld,
-                    BaseOn = on, Hold = key.Hold, GR = key.GR, GL = key.GL, Label = key.Label };
-                var com = s.RobotComInBase?.Invoke(sample) ?? K.UniformCom(root, q);
-                var masses = new List<LinkMass> { new("body", s.RobotMassKg, com.X, com.Y, com.Z) };
-                if (payload > 0 && on != id && (key.Hold == 1 || (i > 0 && p.Keys[i - 1].Hold == 1)))
+                    BaseOn = key.BaseOn, Hold = key.Hold, GR = previous.GR + u * (key.GR - previous.GR),
+                    GL = previous.GL + u * (key.GL - previous.GL), Label = key.Label, LOn = key.LOn, ROn = key.ROn };
+                var pose = key.BaseWorld;
+                var solution = frame.SelfWeight!;
+                if (attachment is not null)
                 {
-                    var jaw = K.Pos(K.Free(root, K.Identity(), q));
-                    masses.Add(new LinkMass("body", payload, jaw.X, jaw.Y, jaw.Z));
+                    var com = s.RobotComInBase?.Invoke(sample) ?? K.UniformCom(root, q);
+                    var masses = new List<LinkMass> { new("body", s.RobotMassKg, com.X, com.Y, com.Z) };
+                    if (payload > 0 && !released && key.Hold == 1)
+                    {
+                        if (key.PayloadInRight is not { } held) return $"missing payload transform at {key.Label}";
+                        var jaw = K.Grippers(root, K.Identity(), q).R;
+                        var center = K.Pos(K.Mul(jaw, Transforms.FromFrame(held)));
+                        masses.Add(new LinkMass("body", payload, center.X, center.Y, center.Z));
+                    }
+                    var result = StructureMountedRobot.Evaluate(frame, body, masses, Array.Empty<double>(), attachment, limits);
+                    if (!result.WithinLimits) return $"{key.Label} on {on}: {string.Join("; ", result.Diagnostics)}";
+                    s.ClampCapacity?.Check(0, new GripLoad(on!, attachment.T, result.Force, result.Moment), diagnostics);
+                    if (diagnostics.Count > 0) return $"{key.Label}: {string.Join("; ", diagnostics)}";
+                    pose = result.RobotBase!;
+                    solution = result.Solution!;
                 }
-                var result = StructureMountedRobot.Evaluate(frame, body, masses, Array.Empty<double>(), attachment, limits);
-                if (!result.WithinLimits) return $"{key.Label} on {on}: {string.Join("; ", result.Diagnostics)}";
+                if (s.CheckDeformedCollisions && DeformedContact(p, key, sample, frame, solution, pose, s, id))
+                    return $"deformed collision at {key.Label} on {on}";
             }
         }
         return null;
+    }
+
+    static bool DeformedContact(BambooTrussPlanner planner, BambooIcdMotion.MotionKey key, BambooIcdMotion.MotionKey sample,
+        PreparedFrame frame, FrameSolution solution, double[] pose, BambooFrameStability.Settings settings, string? id)
+    {
+        if (key.StructuralEnvironment is null) return true;
+        var proxies = frame.Model.Members.Select(m => "placed-" + m.Id).ToHashSet(StringComparer.Ordinal);
+        var env = key.StructuralEnvironment.Where(o => !proxies.Contains(o.Name)).ToList();
+        var scene = StructureTrajectoryValidator.DeformedScene(frame, solution, new TrajectoryCheckOptions {
+            MemberRadiusM = settings.OuterRadiusM, CapsulesPerMember = settings.ElementsPerMember });
+        var jaws = K.Grippers(key.Base == "L" ? K.Gripper.L : K.Gripper.R, pose, sample.Q);
+        var left = new List<string>();
+        var right = new List<string>();
+        if (key.LOn is not null) left.AddRange(key.LOn.Split('|'));
+        if (key.ROn is not null) right.AddRange(key.ROn.Split('|'));
+        foreach (var cap in scene.Objects)
+        {
+            var m = Transforms.FromFrame(cap.Pose);
+            var name = "placed-" + cap.Name["structure:".Length..cap.Name.LastIndexOf(':')];
+            void Permit(List<string> contacts, double[] jaw)
+            {
+                if (!contacts.Contains(name)) return;
+                var local = K.Pos(K.Mul(K.Inv(m), jaw));
+                if (Math.Abs(local.Z) <= cap.ExtentY + K.GripPosTolM && double.Hypot(local.X, local.Y) <= cap.ExtentX)
+                    contacts.Add(cap.Name);
+            }
+            Permit(left, jaws.L);
+            Permit(right, jaws.R);
+            env.Add(CollisionObject.Capsule(cap.Name, Transforms.ToFrame(BambooTrussPlanner.ToMotus(m)), cap.ExtentX, cap.ExtentY));
+        }
+        return BambooTrussCollision.Contacts(planner.StructuralCell, key.Base, pose, sample.Q, sample.GR, sample.GL,
+            key.PayloadInRight, env, string.Join("|", left), string.Join("|", right), 1,
+            planner.Constraints.ClearanceMarginM, BambooTrussLayout.LengthOf(id)).Count != 0;
     }
 
     internal static IEnumerable<BambooIcdMotion.TaskEdit> TasksFor(Choice c)

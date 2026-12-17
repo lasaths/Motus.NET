@@ -100,6 +100,8 @@ public sealed class BambooTrussPlanner
     public sealed record GripRecord(string Label, string Gripper, string On, double PosM, double AxisDeg);
 
     readonly BambooIcdCell _cell;
+    internal BambooIcdCell StructuralCell => _cell;
+    internal bool CaptureStructuralScene { get; init; }
     readonly ReplayRandom _rng = new(11);
 
     /// <summary>
@@ -372,6 +374,9 @@ public sealed class BambooTrussPlanner
         Keys.Add(new BambooIcdMotion.MotionKey
         {
             Label = $"{_cycle}:{label}",
+            PayloadInRight = _s.Hold == 1 ? _s.Held : null,
+            ReleasedMember = _s.ActiveReleased is null ? null : _s.ActiveId,
+            StructuralEnvironment = CaptureStructuralScene ? Env(_s.Hold).ToArray() : null,
             Q = _s.Q.ToArray(),
             GR = _s.GR,
             GL = _s.GL,

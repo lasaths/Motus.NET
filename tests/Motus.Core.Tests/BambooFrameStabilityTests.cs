@@ -86,4 +86,17 @@ public class BambooFrameStabilityTests
         Assert.True(report.MaxDeflectionM > 0 && double.IsFinite(report.MaxDeflectionM));
         Assert.True(report.MaxStressPa > 0 && double.IsFinite(report.MaxStressPa));
     }
+
+    [Fact]
+    public void UniformMassCentreTransformsAcrossBaseSwap()
+    {
+        var q = new[] { -75.0, 30, -60, 35, 20 };
+        var l = BambooGripKinematics.UniformCom(BambooGripKinematics.Gripper.L, q);
+        var r = BambooGripKinematics.UniformCom(BambooGripKinematics.Gripper.R, q);
+        var point = BambooGripKinematics.Pos(BambooGripKinematics.Mul(BambooGripKinematics.Tlr(q),
+            BambooGripKinematics.Trans(r.X, r.Y, r.Z)));
+        Assert.Equal(l.X, point.X, 10);
+        Assert.Equal(l.Y, point.Y, 10);
+        Assert.Equal(l.Z, point.Z, 10);
+    }
 }

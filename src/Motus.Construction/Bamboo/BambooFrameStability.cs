@@ -34,6 +34,9 @@ public static class BambooFrameStability
         /// Null distributes robot mass uniformly along the six segments.</summary>
         public Func<BambooIcdMotion.MotionKey, (double X, double Y, double Z)>? RobotComInBase { get; init; }
         public double? FitToleranceM { get; init; }
+        /// <summary>Also screen confirmed poses against deformed member capsules and the captured static environment.</summary>
+        public bool CheckDeformedCollisions { get; init; }
+        public GripCapacity? ClampCapacity { get; init; }
         public bool CheckSecondOrderDrift { get; init; }
         public double? MaxShearPa { get; init; }
         public double? MinBucklingFactor { get; init; }
@@ -48,6 +51,11 @@ public static class BambooFrameStability
 
         internal Settings Validate()
         {
+            if (ClampCapacity is { } capacity)
+            {
+                StructuralInputs.Limit(capacity.MaxForceN, nameof(capacity.MaxForceN));
+                StructuralInputs.Limit(capacity.MaxMomentNm, nameof(capacity.MaxMomentNm));
+            }
             StructuralInputs.Limit(MaxShearPa, nameof(MaxShearPa));
             StructuralInputs.Limit(FitToleranceM, nameof(FitToleranceM));
             StructuralInputs.Limit(MinBucklingFactor, nameof(MinBucklingFactor), true);
