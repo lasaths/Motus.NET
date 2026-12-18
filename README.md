@@ -111,6 +111,8 @@ Console.WriteLine($"{plan.Tasks.Count} tasks, collision-free: {plan.CollisionFre
 
 Pass your own `Structure`, `Site`, `Obstacles` or `RobotUrdfXml` on `AssemblyPlanRequest`; every field is optional. Motus.Grasshopper wraps this as the **Assembly** panel (Structure / Site / Plan / Preview).
 
+**[Structural analysis](docs/structural-analysis.md)** is optional during live build search. A 3D beam model estimates how the partially built structure bends under its own weight, the robot and the carried member. The guide explains how to enable the checks, which loads they include and what a passing result means. `plan.CollisionFree` reports the collision replay only.
+
 ## Experimental surface
 
 Not GA; APIs may change: `Motus.Construction` assembly planning; aerial free-flyer (`Family=aerial`, HolonomicSE3, [docs/aerial.md](docs/aerial.md)); humanoid (Unitree H2) and quadruped (Unitree Go2) fixtures. Tiers: [docs/supported-surface.md](docs/supported-surface.md).
@@ -191,7 +193,7 @@ Motus checks each pose against the robot links, the tool, attached bodies and th
 
 Experimental options are off by default:
 
-- A frame stability check rejects a partial structure that is not anchored or sags too much. This check is approximate.
+- The [structural check](docs/structural-analysis.md) screens candidate build stages for support, deflection and stress. During confirmation it samples robot postures and accounts for the moment caused by the offset between the clamp and the centre of mass.
 - Certified segments prove that a motion between two samples has no robot-to-environment contact.
 - TAMP search aids change the order in which the planner tries candidates. The planner still confirms each kept choice.
 
