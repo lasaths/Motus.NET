@@ -21,6 +21,12 @@ public sealed record TrajectoryCheckOptions
     public CouplingOptions Coupling { get; init; } = new();
     /// <summary>Allow omitted link masses to count as zero, with warnings. Explicit zero mass is always allowed.</summary>
     public bool AllowMissingMasses { get; init; }
+    /// <summary>Optional actuator effort limits in driver order (Nm or N for prismatic drivers).</summary>
+    public IReadOnlyList<double>? MaxDriverEffort { get; init; }
+    /// <summary>One capacity per grip in attachment order, including a single rigid mount.</summary>
+    public IReadOnlyList<GripCapacity>? GripCapacities { get; init; }
+    /// <summary>Optional upper bound on driver increments (rad or m). Report indices refer to the refined path.</summary>
+    public double? MaxDriverStep { get; init; }
     /// <summary>Link whose pose drift (deformed against rigid structure) is reported; null = last link.</summary>
     public string? TcpLink { get; init; }
     /// <summary>Optional limit on the TCP translation drift (m).</summary>
@@ -37,6 +43,12 @@ public sealed record TrajectoryCheckOptions
     public double MemberRadiusM { get; init; }
     /// <summary>Capsules per member along the deformed centreline.</summary>
     public int CapsulesPerMember { get; init; } = 4;
+    /// <summary>Fail closed unless all members are represented and the checker accepts a deformed base.</summary>
+    public bool RequireDeformedStructure { get; init; }
+    /// <summary>Names of rigid proxies replaced by the deformed members.</summary>
+    public IReadOnlySet<string>? RigidMemberObjects { get; init; }
+    /// <summary>Permit contact only for the specified robot body and chord on the given member.</summary>
+    public IReadOnlyList<(string Body, string Member, int Chord)> AllowedContacts { get; init; } = Array.Empty<(string, string, int)>();
     /// <summary>Members left out of the collision scene (for example the gripped members).</summary>
     public IReadOnlySet<string>? MembersExcludedFromCollision { get; init; }
 }
@@ -92,7 +104,7 @@ public static class StructureTrajectoryValidator
         StructuralInputs.Validate(attachment);
         var refAt = frame.EvaluateMember(frame.SelfWeight ?? throw new InvalidOperationException(frame.Note), attachment.MemberId, attachment.T).ReferenceFrame;
         var refBase = Transforms.Multiply(refAt, attachment.MountInMember);
-        return Run(frame, fk, masses, path, options, (q, o) =>
+        return Run(frame, fk, masses, path, options, null, (q, o) =>
         {
             var r = StructureMountedRobot.Evaluate(frame, fk, masses, q, attachment, o);
             var loads = r.Solution is null ? Array.Empty<GripLoad>() : new[] { new GripLoad(attachment.MemberId, attachment.T, r.Force, r.Moment) };
@@ -106,16 +118,16 @@ public static class StructureTrajectoryValidator
     {
         StructuralInputs.Validate(grips);
         var self = frame.SelfWeight ?? throw new InvalidOperationException(frame.Note);
-        var g0 = grips[0];
+        var g0 = grips[StructureMountedRobot.ReferenceGrip(grips)];
         var l0 = fk.Tree.IndexOfLink(g0.Link);
         var refMember = frame.EvaluateMember(self, g0.MemberId, g0.T).ReferenceFrame;
         var mats = NewMats(fk);
-        return Run(frame, fk, masses, path, options, (q, o) =>
+        return Run(frame, fk, masses, path, options, grips, (q, o) =>
         {
             fk.ComputeLinkTransformsInto(q, mats);
             var refBase = Transforms.Multiply(refMember, Transforms.Inverse(Transforms.Multiply(mats[l0], g0.GripInLink)));
             var r = StructureMountedRobot.EvaluateGrips(frame, fk, masses, q, grips, o);
-            return (r.Status, r.Solution, r.RobotBase, r.LinkFrames, r.WithinLimits, r.Diagnostics, r.GripLoads ?? (IReadOnlyList<GripLoad>)Array.Empty<GripLoad>(), refBase);
+            return (r.Status, r.Solution, r.RobotBase, r.LinkFrames, r.WithinLimits, r.Diagnostics, r.GripLoads ?? (IReadOnlyList<GripLoad>)Array.Empty<GripLoad>(), r.ReferenceBase ?? refBase);
         });
     }
 
@@ -131,14 +143,37 @@ public static class StructureTrajectoryValidator
 
     static TrajectoryReport Run(PreparedFrame frame, TreeForwardKinematics fk, IReadOnlyList<LinkMass> masses,
         IReadOnlyList<IReadOnlyList<double>> path,
-        TrajectoryCheckOptions? options, Sampler sample)
+        TrajectoryCheckOptions? options, IReadOnlyList<RobotGrip>? grips, Sampler sample)
     {
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(fk);
         ArgumentNullException.ThrowIfNull(path);
         var o = options ?? new TrajectoryCheckOptions();
         StructuralInputs.Validate(o);
+        if (o.RequireDeformedStructure && (o.Collision is null || Scope(frame, o) != StructureCollisionScope.DeformedCapsuleScreen
+            || o.MembersExcludedFromCollision is { Count: > 0 }))
+            throw new ArgumentException("deformed collision requires a base-aware checker, positive radius and all members");
         if (path.Count == 0) throw new ArgumentException("at least one joint sample is required", nameof(path));
+        if (o.MaxDriverEffort is { } limits && limits.Count != fk.DriverCount)
+            throw new ArgumentException("expected one effort limit per driver");
+        if (o.GripCapacities is { } capacities && capacities.Count != (grips?.Count ?? 1))
+            throw new ArgumentException("expected one capacity per attachment");
+        if (o.MaxDriverStep is { } step && path.Count > 1)
+        {
+            foreach (var q in path) StructuralInputs.JointValues(fk, q);
+            var refined = new List<IReadOnlyList<double>> { path[0] };
+            for (var k = 1; k < path.Count; k++)
+            {
+                var a = path[k - 1];
+                var b = path[k];
+                var divisions = Math.Max(1, Math.Ceiling(a.Zip(b, (x, y) => Math.Abs(y - x)).DefaultIfEmpty().Max() / step));
+                if (divisions + refined.Count > 1000000) throw new ArgumentException("refined path exceeds one million samples");
+                for (var j = 1; j < divisions; j++)
+                    refined.Add(a.Select((x, d) => x + (b[d] - x) * j / divisions).ToArray());
+                refined.Add(b);
+            }
+            path = refined;
+        }
         var (links, total, warnings) = StructureMountedRobot.MassList(fk.Tree, masses);
         var missing = links.Select(l => l.Index).Distinct().Count() < fk.LinkCount;
         var tcp = o.TcpLink is null ? fk.LinkCount - 1 : fk.Tree.IndexOfLink(o.TcpLink);
@@ -166,6 +201,11 @@ public static class StructureTrajectoryValidator
             var s = r.Solution;
             if (!r.WithinLimits) failures.AddRange(r.Diagnostics.Skip(warnings.Count));
             var util = Utilisation(s, o.Coupling);
+            if (o.GripCapacities is { } caps)
+                for (var g = 0; g < caps.Count; g++)
+                    caps[g].Check(g, r.Loads[g], failures);
+            if (o.MaxDriverEffort is { } effort)
+                StaticEffort.Check(fk, q, masses, frame.Model.Gravity, r.Base, grips, r.Loads, effort, failures, s, r.Links);
 
             // TCP drift: deformed pose against the pose on the rigid (reference) structure.
             fk.ComputeLinkTransformsInto(q, mats);
@@ -192,10 +232,11 @@ public static class StructureTrajectoryValidator
 
             var valid = failures.Count == 0;
             if (!valid && first < 0) first = i;
-            peakT = Math.Max(peakT, s.MaxTranslationM);
+            var drift = s.GoverningDrift(o.Coupling.CheckSecondOrderDrift);
+            peakT = Math.Max(peakT, drift.TranslationM);
             if (!double.IsNaN(s.MaxStressPa)) peakS = double.IsNaN(peakS) ? s.MaxStressPa : Math.Max(peakS, s.MaxStressPa);
             if (!double.IsNaN(util)) peakU = double.IsNaN(peakU) ? util : Math.Max(peakU, util);
-            samples.Add(new TrajectorySample(i, r.Status, valid, s.MaxTranslationM, s.MaxRotationRad, s.MaxStressPa, util, r.Loads,
+            samples.Add(new TrajectorySample(i, r.Status, valid, drift.TranslationM, drift.RotationRad, s.MaxStressPa, util, r.Loads,
                 r.Base, driftT, driftR, reach, free, failures)
             {
                 TotalMassKg = total, Warnings = warnings,
@@ -214,11 +255,16 @@ public static class StructureTrajectoryValidator
     {
         ArgumentNullException.ThrowIfNull(s);
         StructuralInputs.Validate(o);
+        var drift = s.GoverningDrift(o.CheckSecondOrderDrift);
         var u = double.NaN;
         void Take(double v) => u = double.IsNaN(u) ? v : Math.Max(u, v);
-        if (o.MaxTranslationM is { } t && t > 0) Take(s.MaxTranslationM / t);
-        if (o.MaxRotationRad is { } r && r > 0) Take(s.MaxRotationRad / r);
+        if (o.SpanDivisor is double divisor)
+            foreach (var member in s.Frame.Model.Members)
+                Take(FrameVerification.MemberDeflection(s, member.Id, divisor).Utilisation ?? double.PositiveInfinity);
+        if (o.MaxTranslationM is { } t && t > 0) Take(drift.TranslationM / t);
+        if (o.MaxRotationRad is { } r && r > 0) Take(drift.RotationRad / r);
         if (o.MaxStressPa is { } st && st > 0 && !double.IsNaN(s.MaxStressPa)) Take(s.MaxStressPa / st);
+        if (o.MaxShearPa is { } shear && shear > 0 && double.IsFinite(s.MaxShearPa)) Take(s.MaxShearPa / shear);
         return u;
     }
 
@@ -231,7 +277,15 @@ public static class StructureTrajectoryValidator
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(solution);
         StructuralInputs.Validate(options);
-        var objects = new List<CollisionObject>(options.StaticScene?.Objects ?? Array.Empty<CollisionObject>());
+        if (solution.Frame.FactorKey != frame.FactorKey) throw new ArgumentException("solution belongs to another frame");
+        var objects = new List<CollisionObject>();
+        foreach (var obj in options.StaticScene?.Objects ?? Array.Empty<CollisionObject>())
+        {
+            if (options.MemberRadiusM > 0 && options.RigidMemberObjects?.Contains(obj.Name) == true) continue;
+            if (options.MemberRadiusM > 0 && obj.Name.StartsWith("structure:", StringComparison.Ordinal))
+                throw new ArgumentException($"duplicate structure proxy {obj.Name}; declare it in RigidMemberObjects");
+            objects.Add(obj);
+        }
         if (options.MemberRadiusM > 0)
         {
             var n = options.CapsulesPerMember;
@@ -253,7 +307,15 @@ public static class StructureTrajectoryValidator
                 }
             }
         }
-        return new CollisionScene(objects, options.StaticScene?.AllowedPairs);
+        var pairs = options.StaticScene?.AllowedPairs.ToList() ?? new List<(string, string)>();
+        foreach (var (body, member, chord) in options.AllowedContacts)
+        {
+            var name = $"structure:{member}:{chord}";
+            if (string.IsNullOrWhiteSpace(body) || !objects.Any(obj => obj.Name == name))
+                throw new ArgumentException($"invalid contact on {name}");
+            pairs.Add((body, name));
+        }
+        return new CollisionScene(objects, pairs);
     }
 
     /// <summary>Unit quaternion that turns +Z onto the unit vector (dx, dy, dz).</summary>

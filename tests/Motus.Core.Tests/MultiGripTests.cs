@@ -53,6 +53,8 @@ public class MultiGripTests
         };
         var r = StructureMountedRobot.EvaluateGrips(frame, Body(), masses, Array.Empty<double>(), grips);
         Assert.Equal(FrameStatus.Success, r.Status);
+        Assert.InRange(r.ForceResidualN, 0, 1e-6);
+        Assert.InRange(r.MomentResidualNm, 0, 1e-6);
         // Statics: ΣF = W, Σ F y = W cy, Σ F x = W cx with pins at (1,0), (1,0.4), (1.3,0.2).
         var W = m * 9.81;
         var A = new[,] { { 1.0, 1, 1 }, { 0, 0.4, 0.2 }, { 1, 1, 1.3 } };
@@ -194,5 +196,48 @@ public class MultiGripTests
             x[c] = D(m) / det;
         }
         return x;
+    }
+
+    [Fact]
+    public void ReleasedTranslationAndRollAreIndependentOfGripOrder()
+    {
+        var f = PreparedFrame.Prepare(Cantilevers(Tube, (0, 0, 1, 0), (0, 0.4, 1, 0.4)));
+        var rigid = new RobotGrip("C0", 1, "body", Transforms.Identity());
+        var slide = new RobotGrip("C1", 1, "body", Transforms.FromRpy(0.005, 0.4, 0, 0.1, 0, 0),
+            GripStiffness.Rigid with { Kx = 0, Krx = 0 });
+        MultiGripResult Run(params RobotGrip[] grips) => StructureMountedRobot.EvaluateGrips(f, Body(),
+            new[] { new LinkMass("body", 1) }, Array.Empty<double>(), grips);
+        var a = Run(rigid, slide);
+        var b = Run(slide, rigid);
+        Assert.Equal(FrameStatus.Success, a.Status);
+        Assert.Equal(FrameStatus.Success, b.Status);
+        Assert.Equal(a.GripLoads[0].Force.Z, b.GripLoads[1].Force.Z, 7);
+    }
+
+    [Fact]
+    public void MomentIsTransportedToTheMovingJaw()
+    {
+        var load = new GripLoad("AB", 0, (0,0,-10), default);
+        Assert.Equal(-.1, StaticEffort.Transport(load, Transforms.Identity(), At(.01,0,0)).Y, 8);
+    }
+
+    [Fact]
+    public void FinalRigidDirectionsMustStillFitAfterSpringRotation()
+    {
+        var frame = PreparedFrame.Prepare(Cantilevers(Stiff, (0,0,1,0)));
+        var grip = new RobotGrip("C0", 0, "body", At(1,0,0), GripStiffness.Rigid with { Kry = 200 });
+        var result = StructureMountedRobot.EvaluateGrips(frame, Body(), new[] { new LinkMass("body",1,0,0,0) },
+            Array.Empty<double>(), new[] { grip });
+        Assert.Equal(FrameStatus.IncompatibleAttachment, result.Status);
+    }
+
+    [Fact]
+    public void RigidFitSharesMountingToleranceAcrossAllJaws()
+    {
+        var frame = PreparedFrame.Prepare(Cantilevers(Stiff, (0,0,1,0), (0,.4,1,.4), (0,.8,1,.8)));
+        var grips = Enumerable.Range(0,3).Select(i => new RobotGrip($"C{i}",1,"body",At(0,.40075*i,0))).ToArray();
+        var result = StructureMountedRobot.EvaluateGrips(frame, Body(), new[] { new LinkMass("body",0,0,0,0) },
+            Array.Empty<double>(), grips);
+        Assert.Equal(FrameStatus.Success, result.Status);
     }
 }

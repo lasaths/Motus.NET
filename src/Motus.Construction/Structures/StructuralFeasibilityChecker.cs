@@ -50,6 +50,9 @@ public sealed class StructuralFeasibilityChecker : IBaseFrameCollisionChecker
         this.masses = masses ?? throw new ArgumentNullException(nameof(masses));
         this.options = (options ?? new TrajectoryCheckOptions()) with { Collision = null, StaticScene = null };
         StructuralInputs.Validate(this.options);
+        if (this.options.RequireDeformedStructure && (CollisionScope != StructureCollisionScope.DeformedCapsuleScreen
+            || this.options.MembersExcludedFromCollision is { Count: > 0 }))
+            throw new ArgumentException("deformed collision requires a base-aware checker, positive radius and all members");
         (_, TotalMassKg, Warnings) = StructureMountedRobot.MassList(fk.Tree, masses);
         if (frame.Status != FrameStatus.Success) throw new ArgumentException(frame.Note, nameof(frame));
     }
@@ -73,7 +76,7 @@ public sealed class StructuralFeasibilityChecker : IBaseFrameCollisionChecker
     public bool IsCollisionFree(JointState state, CollisionScene scene, BaseFrame baseFrame) => Check(state, scene);
 
     /// <summary>Structure sample of one joint state (no inner check).</summary>
-    public TrajectorySample Evaluate(IReadOnlyList<double> q) => Sample(q, options);
+    public TrajectorySample Evaluate(IReadOnlyList<double> q) => Sample(q, options with { RequireDeformedStructure = false });
 
     TrajectorySample Sample(IReadOnlyList<double> q, TrajectoryCheckOptions o)
     {

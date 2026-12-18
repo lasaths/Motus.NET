@@ -1,7 +1,11 @@
 namespace Motus.Construction.Structures;
 
 /// <summary>One assembly step: the members that are installed in it.</summary>
-public sealed record AssemblyStage(string Name, IReadOnlyList<string> AddedMembers);
+public sealed record AssemblyStage(string Name, IReadOnlyList<string> AddedMembers)
+{
+    /// <summary>Maximum permitted length mismatch before installation (m). Null assumes an adjustable fit.</summary>
+    public double? FitToleranceM { get; init; }
+}
 
 /// <summary>How the structural state of a stage is found.</summary>
 public enum StagingMode
@@ -43,10 +47,21 @@ public sealed class StagedFrame
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var k = 0; k < stages.Count; k++)
         {
+            StructuralInputs.Limit(stages[k].FitToleranceM, nameof(AssemblyStage.FitToleranceM));
             foreach (var id in stages[k].AddedMembers)
             {
                 if (!byId.TryGetValue(id, out var m)) throw new ArgumentException($"stage '{stages[k].Name}': unknown member '{id}'", nameof(stages));
                 if (!seen.Add(id)) throw new ArgumentException($"stage '{stages[k].Name}': member '{id}' is already installed", nameof(stages));
+                if (k > 0 && stages[k].FitToleranceM is { } tol)
+                {
+                    var mismatch = InstallationMismatch(model, m, states[k - 1]!);
+                    if (Math.Abs(mismatch) > tol)
+                    {
+                        Status = FrameStatus.IncompatibleAttachment;
+                        Note = $"stage '{stages[k].Name}', member '{id}': length mismatch {mismatch:G6} m exceeds {tol:G6} m clearance";
+                        return;
+                    }
+                }
                 active.Add(m);
             }
             var used = new HashSet<string>(active.SelectMany(m => new[] { m.NodeA, m.NodeB }), StringComparer.Ordinal);
@@ -68,6 +83,27 @@ public sealed class StagedFrame
         }
         Status = FrameStatus.Success;
         Note = "ok";
+    }
+
+    internal static double InstallationMismatch(FrameModel model, FrameMember m, FrameSolution previous)
+    {
+        var a = model.Nodes.Single(x => x.Id == m.NodeA);
+        var b = model.Nodes.Single(x => x.Id == m.NodeB);
+        double x = b.X - a.X, y = b.Y - a.Y, z = b.Z - a.Z;
+        var span = FrameSolution.Norm(x, y, z);
+        var length = m.PhysicalLengthM ?? span;
+        var arm = (span - length) / (2 * span);
+        (double X, double Y, double Z) Offset(FrameNode node, double scale)
+        {
+            if (!previous.Frame.Model.Nodes.Any(v => v.Id == node.Id)) return default;
+            var u = previous.Node(node.Id);
+            return (u.X + scale * (u.Ry * z - u.Rz * y), u.Y + scale * (u.Rz * x - u.Rx * z),
+                u.Z + scale * (u.Rx * y - u.Ry * x));
+        }
+        var ua = Offset(a, arm);
+        var ub = Offset(b, -arm);
+        return FrameSolution.Norm(x * length / span + ub.X - ua.X, y * length / span + ub.Y - ua.Y,
+            z * length / span + ub.Z - ua.Z) - length;
     }
 
     /// <summary>Prepare all stages. Invalid input throws; the first stage that is a mechanism sets <see cref="Status"/>.</summary>

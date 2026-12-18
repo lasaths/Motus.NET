@@ -63,7 +63,10 @@ public sealed record AssemblyPlan(
     IReadOnlyList<BambooIcdMotion.MotionKey> Keys,
     IReadOnlyList<BambooTrussLayout.MemberDef> Members,
     bool CollisionFree,
-    string Verdict);
+    string Verdict)
+{
+    public BambooBuildSearch.OptimisationReport? Optimisation { get; init; }
+}
 
 /// <summary>
 /// Public entry point (e.g. for Motus.Grasshopper): plan the robotic assembly of a structure and replay-check it.
@@ -125,17 +128,29 @@ public static class AssemblyPlanner
                 else cell = oldCell ?? BambooTrussMotion.CurrentCell;
                 // Bind for this call, configured for this site (ground pads, start clamp).
                 if (cell is not null) BambooTrussMotion.UseCell(cell);
+                if (request.Search?.Optimisation is not null && (request.Tasks is not null || cell is null))
+                    throw new ArgumentException("Optimisation requires a robot cell and an unspecified task order.", nameof(request));
+                BambooBuildSearch.OptimisationReport? optimisation = null;
                 var tasks = request.Tasks;
+                BambooTrussMotion.TrussBuild? verified = null;
                 var searchError = "";
                 if (tasks is null && request.Search is not null && cell is not null)
                 {
                     var r = BambooBuildSearch.Run(cell, request.Search);
-                    if (r.Complete) tasks = r.Tasks;
+                    if (r.Complete)
+                    {
+                        tasks = r.Tasks;
+                        verified = r.VerifiedBuild;
+                        optimisation = r.Optimisation;
+                        if (request.Search.Stability is not null && verified is null)
+                            searchError = "structural search returned no verified trajectory";
+                    }
                     else searchError = $"build search incomplete — {r.Order.Count}/{BambooTrussLayout.Members.Count} members; {r.StopReason}";
                 }
                 tasks ??= BambooTrussMotion.ShippedTasks();
                 // Live: the sequence runner (pick / place / park / walk, structure-graph rules), as for the shipped sequence.
                 var build = searchError.Length > 0 ? new BambooTrussMotion.TrussBuild { Error = searchError, Tasks = tasks.ToList() }
+                    : verified is not null ? verified
                     : request.UseShippedPlan
                     ? BambooTrussMotion.BuildAsync(tasks, null, useCache: true).GetAwaiter().GetResult()
                     : BambooTrussMotion.RunSequence(tasks);
@@ -151,7 +166,7 @@ public static class AssemblyPlanner
                         : scan.TrackMiss is { } m ? "tracking miss: " + m
                         : "collision-free";
                 }
-                return new AssemblyPlan(build, BambooTaskModel.ToCore(build.Tasks), build.Keys, members, clean, verdict);
+                return new AssemblyPlan(build, BambooTaskModel.ToCore(build.Tasks), build.Keys, members, clean, verdict) { Optimisation = optimisation };
             }
             finally
             {

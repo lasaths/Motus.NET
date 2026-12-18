@@ -12,7 +12,7 @@ namespace Motus.Construction;
 /// necessary, not sufficient: every choice is confirmed with the real planner (Motus-clear, PTP) before it is kept, and
 /// rolled back (planner state and random stream) when it or anything after it fails.
 /// </summary>
-public static class BambooBuildSearch
+public static partial class BambooBuildSearch
 {
     /// <summary>How a member is built: from where the robot stands, after a targeted landing, via a relay park, or after an
     /// anchor-to-anchor walk (<see cref="Options.AnchorWalks"/>).
@@ -32,6 +32,9 @@ public static class BambooBuildSearch
     public sealed record Result(List<BambooIcdMotion.TaskEdit> Tasks, List<Choice> Order, List<string> Log, bool Complete,
         int Confirmed, int Rejected, double Seconds)
     {
+        /// <summary>Exact accepted trajectory for a complete search with structural checks enabled.</summary>
+        public BambooTrussMotion.TrussBuild? VerifiedBuild { get; init; }
+        public OptimisationReport? Optimisation { get; init; }
         public int Attempts => Confirmed + Rejected;
         public string StopReason { get; init; } = "";
         /// <summary>Confirmations whose short RRT stage ran out (<see cref="Options.StagedRrtIters"/>): deferred, not rejected.</summary>
@@ -78,8 +81,14 @@ public static class BambooBuildSearch
         /// <summary>Reposition targets tried per build state (nearest route first).</summary>
         public int MaxRepositions { get; init; } = 3;
 
+        /// <summary>Compare replay-verified plans using full-budget confirmations. Null stops at first success.</summary>
+        public Objective? Optimisation { get; init; }
+
         internal Options Validate()
         {
+            Optimisation?.Validate();
+            if (Optimisation is not null && Stability is null)
+                throw new ArgumentException("Optimisation requires structural settings.", nameof(Stability));
             if (StagedRrtIters < 1) throw new ArgumentOutOfRangeException(nameof(StagedRrtIters));
             if (MaxRepositions < 0) throw new ArgumentOutOfRangeException(nameof(MaxRepositions));
             if (MaxRejected < 0) throw new ArgumentOutOfRangeException(nameof(MaxRejected));
@@ -255,10 +264,13 @@ public static class BambooBuildSearch
 
         var frontier = new BambooFrontier(graph, grid, o, relayOptions, layoutId, Log);
         if (o.PlacedFootholds) Log("placed footholds: every placed member may be clamped (approximate for pin-joint mechanisms)");
-        var p = new BambooTrussPlanner(cell, o.PlacedFootholds ? MotionConstraints.Current with { FixedMemberRule = false } : null) { TransitCache = new() };
+        var p = new BambooTrussPlanner(cell, o.PlacedFootholds ? MotionConstraints.Current with { FixedMemberRule = false } : null) { TransitCache = o.Optimisation is null ? new() : null, CaptureStructuralScene = stability?.CheckDeformedCollisions == true };
         if (!p.Start()) { Log("planner start failed: " + p.Error); return new Result(new(), new(), lines, false, 0, 0, clock.Elapsed.TotalSeconds) { StopReason = "planner start failed: " + p.Error }; }
         var adapter = new Adapter(p, frontier, graph, o, stability, Log);
-        var r = new BacktrackSearch<Move, Choice, BambooTrussPlanner.DeepCheckpoint>(adapter, adapter, adapter,
+        OptimisationReport? report = null;
+        var r = o.Optimisation is not null
+            ? Optimise(adapter, p, o, graph.Edges.Count, Log, out report)
+            : new BacktrackSearch<Move, Choice, BambooTrussPlanner.DeepCheckpoint>(adapter, adapter, adapter,
             new(graph.Edges.Count, o.MaxRejected, o.MaxConfirmations, Log)
             {
                 Staged = o.StagedConfirm && o.StagedRrtIters < p.RrtIters,
@@ -277,8 +289,19 @@ public static class BambooBuildSearch
         Log(r.Complete ? $"build search: {string.Join(" → ", r.Order.Select(c => c.MemberId + (c.Mode == Mode.Direct ? "" : c.Mode == Mode.Land ? " (land)" : $" (relay {c.Relay})")))} — {r.Confirmed} confirmed, {r.Rejected} rejected, {r.Deferred} deferred, {clock.Elapsed.TotalSeconds:F0} s"
             : $"build search: incomplete — best confirmed prefix {r.Order.Count}/{graph.Edges.Count} placed, {r.Confirmed} confirmed, {r.Rejected} rejected, {r.Deferred} deferred; {r.StopReason}");
         cell.SetMountViewer(BambooTrussLayout.StartBase);
-        return new Result(r.Order.SelectMany(TasksFor).ToList(), r.Order, lines, r.Complete, r.Confirmed, r.Rejected, clock.Elapsed.TotalSeconds)
-        { StopReason = r.StopReason, Deferred = r.Deferred };
+        var tasks = r.Order.SelectMany(TasksFor).ToList();
+        BambooTrussMotion.TrussBuild? verified = null;
+        if (r.Complete && stability is not null)
+        {
+            p.StampTimes();
+            verified = new BambooTrussMotion.TrussBuild
+            {
+                Keys = p.Keys, Cycles = BambooTrussMotion.CyclesOf(p), Grips = p.Grips, Notes = p.Notes,
+                Tasks = tasks, Built = r.Order.Select(c => c.MemberId).ToList(), MotusChecks = p.Checks
+            };
+        }
+        return new Result(tasks, r.Order, lines, r.Complete, r.Confirmed, r.Rejected, clock.Elapsed.TotalSeconds)
+        { StopReason = r.StopReason, Deferred = r.Deferred, VerifiedBuild = verified, Optimisation = report };
     }
 
     static string StateOf(IReadOnlyList<Choice> order) => string.Join(",", order.Select(x => x.MemberId).Order(StringComparer.Ordinal));
@@ -296,9 +319,12 @@ public static class BambooBuildSearch
         BambooFrameStability.Settings? stability, Action<string> log)
         : IPlanningState<Choice, BambooTrussPlanner.DeepCheckpoint>, ICandidateGenerator<Move, Choice>, IConfirmer<Move, Choice>
     {
+        public Cost LastPeaks { get; private set; }
+
         static List<string> Placed(IReadOnlyList<Choice> order) => order.Select(c => c.MemberId).ToList();
 
-        public string Key(IReadOnlyList<Choice> order) => StateKey(Placed(order), Stand(p));
+        public string Key(IReadOnlyList<Choice> order) => StateKey(Placed(order), Stand(p))
+            + (stability is null ? "" : "|" + string.Join(",", Placed(order)));
         public BambooTrussPlanner.DeepCheckpoint Save() => p.SaveDeep();
         public void Restore(BambooTrussPlanner.DeepCheckpoint saved) => p.RollbackDeep(saved);
 
@@ -352,9 +378,11 @@ public static class BambooBuildSearch
             finally { p.RrtAttempts = a0; p.RrtIters = i0; p.StagedIters = 0; }
             if (shortStage && p.StagedMisses > miss0)
                 return new(Verdict.NotYet, null, $"the short RRT stage ({o.StagedRrtIters} iterations) ran out{(choice is null ? "" : " (a planner fallback passed)")}");
+            var peaks = o.Optimisation is null ? null : new Peaks(stability!);
             if (choice is not null && stability is not null
-                && RobotLoadFailure(graph, placed, mode == Mode.Reposition ? null : id, p, firstKey, stability) is { } why)
+                && RobotLoadFailure(graph, placed, mode == Mode.Reposition ? null : id, p, firstKey, stability, peaks) is { } why)
             { log($"  {id} {mode}: rejected by the stability check — {why}"); choice = null; }
+            LastPeaks = peaks?.Value ?? default;
             if (choice is null) return new(Verdict.No, null, "");
             if (mode == Mode.Reposition) return new(Verdict.Yes, choice with { RepositionTo = id, RepositionF = f }, choice.Note, Places: false);
             if (pending is { RepositionTo: { } to }) choice = choice with { RepositionTo = to, RepositionF = pending.RepositionF, Note = $"reposition → {to}; {choice.Note}" };
@@ -503,25 +531,6 @@ public static class BambooBuildSearch
             list.Add((n, f, dist[n]));
         }
         foreach (var x in list.OrderBy(x => x.Item3)) yield return x;
-    }
-
-    /// <summary>
-    /// Robot load on every structure member the robot clamps on in keys [firstKey..]: checked on the structure before
-    /// the choice (the member being built is not there yet), or with it when the clamp is on that member. Null = ok.
-    /// </summary>
-    static string? RobotLoadFailure(BambooStructureGraph graph, List<string> placed, string? id, BambooTrussPlanner p, int firstKey,
-        BambooFrameStability.Settings s)
-    {
-        var payload = id is null ? 0 : s.MassPerMetre * (BambooTrussLayout.Def(id)?.Length ?? 0);
-        var members = graph.Edges.Select(e => e.Id).ToHashSet(StringComparer.Ordinal);
-        foreach (var on in p.Keys.Skip(firstKey).Select(k => k.BaseOn?.StartsWith("placed-", StringComparison.Ordinal) == true ? k.BaseOn["placed-".Length..] : k.BaseOn)
-                     .Where(b => b is not null && members.Contains(b)).Distinct())
-        {
-            var structure = id is null || placed.Contains(on!) ? placed : placed.Append(id).ToList();
-            var r = BambooFrameStability.Check(graph, structure, s, on, payload);
-            if (!r.Ok) return r.Note;
-        }
-        return null;
     }
 
     internal static IEnumerable<BambooIcdMotion.TaskEdit> TasksFor(Choice c)

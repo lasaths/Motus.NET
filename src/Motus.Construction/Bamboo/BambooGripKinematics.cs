@@ -105,6 +105,22 @@ public static class BambooGripKinematics
         return m;
     }
 
+    internal static (double X, double Y, double Z) UniformCom(Gripper root, IReadOnlyList<double> q)
+    {
+        var pose = root == Gripper.L ? Identity() : Inv(Tlr(q));
+        double x = 0, y = 0, z = 0;
+        for (var i = 0; i < 6; i++)
+        {
+            var mid = Pos(Mul(pose, Trans(0, -Seg[i] / 2, 0)));
+            x += Seg[i] * mid.X;
+            y += Seg[i] * mid.Y;
+            z += Seg[i] * mid.Z;
+            if (i < 5) pose = Mul(Mul(pose, Trans(0, -Seg[i], 0)), Rot(Axes[i], q[i] * Deg));
+        }
+        var length = Seg.Sum();
+        return (x / length, y / length, z / length);
+    }
+
     static void TlrInto(Span<double> m, ReadOnlySpan<double> qDeg)
     {
         // Columns of R (c0, c1, c2) and origin p; R·Rx / R·Ry update two columns in place.

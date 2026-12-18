@@ -47,10 +47,12 @@ public sealed record FrameSection(double EA, double EIy, double EIz, double GJ, 
         var ri = Math.Max(0, outerRadiusM - wallM);
         var a = Math.PI * (outerRadiusM * outerRadiusM - ri * ri);
         var i = Math.PI / 4 * (Math.Pow(outerRadiusM, 4) - Math.Pow(ri, 4));
-        return new FrameSection(youngPa * a, youngPa * i, youngPa * i, shearPa * 2 * i, densityKgM3 * a, a, i / outerRadiusM, i / outerRadiusM);
+        return new FrameSection(youngPa * a, youngPa * i, youngPa * i, shearPa * 2 * i, densityKgM3 * a, a, i / outerRadiusM, i / outerRadiusM) { Circular = true };
     }
 
     /// <summary>True when at least one stress term (A, Wy or Wz) is set.</summary>
+    public bool Circular { get; init; }
+    public bool HasCompleteStressData => AreaM2 > 0 && Wy > 0 && Wz > 0;
     public bool HasStressData => AreaM2 > 0 || Wy > 0 || Wz > 0;
 
     internal void Validate(string member)
@@ -90,7 +92,13 @@ public sealed record FrameEndConnection(
 /// Straight member from <paramref name="NodeA"/> to <paramref name="NodeB"/>. A null end connection is rigid.
 /// </summary>
 public sealed record FrameMember(string Id, string NodeA, string NodeB, FrameSection Section,
-    FrameEndConnection? EndA = null, FrameEndConnection? EndB = null);
+    FrameEndConnection? EndA = null, FrameEndConnection? EndB = null)
+{
+    /// <summary>Physical length between rigid massless end offsets (m). Null spans both nodes.</summary>
+    public double? PhysicalLengthM { get; init; }
+    /// <summary>Right-hand rotation of both transverse principal axes about local +x, radians.</summary>
+    public double RollRad { get; init; }
+}
 
 /// <summary>
 /// Support: the <paramref name="Fixed"/> DOFs of the node are held at zero. <paramref name="Springs"/> (optional, six values
@@ -107,7 +115,10 @@ public sealed record FrameModel(
     IReadOnlyList<FrameMember> Members,
     IReadOnlyList<FrameSupport> Supports,
     (double X, double Y, double Z) Gravity,
-    int ElementsPerMember = 8);
+    int ElementsPerMember = 8)
+{
+    public MatrixStorage Storage { get; init; }
+}
 
 /// <summary>
 /// Point force (N) and moment (N·m) in global axes on a member at parameter <paramref name="T"/> (0 = NodeA, 1 = NodeB),
@@ -162,6 +173,7 @@ public sealed class FrameSolution
             MaxNodeTranslationM = Math.Max(MaxNodeTranslationM, Norm(u[i * 6], u[i * 6 + 1], u[i * 6 + 2]));
             MaxNodeRotationRad = Math.Max(MaxNodeRotationRad, Norm(u[i * 6 + 3], u[i * 6 + 4], u[i * 6 + 5]));
         }
+        driftCache = new(() => frame.SecondOrderDrift(this));
         fieldBounds = new(() => frame.FieldBounds(this));
         (MaxStressPa, MaxStressMember) = frame.MaxStress(this);
     }
@@ -172,6 +184,16 @@ public sealed class FrameSolution
     public double MaxNodeRotationRad { get; }
 
     readonly Lazy<(double Translation, double Rotation)> fieldBounds;
+    readonly Lazy<(double TranslationM, double RotationRad)?> driftCache;
+    internal (double TranslationM, double RotationRad)? SecondOrder => driftCache.Value;
+    internal (double TranslationM, double RotationRad) GoverningDrift(bool enabled)
+    {
+        if (!enabled) return (MaxTranslationM, MaxRotationRad);
+        return SecondOrder is { } d
+            ? (Math.Max(d.TranslationM, MaxTranslationM), Math.Max(d.RotationRad, MaxRotationRad))
+            : (double.PositiveInfinity, double.PositiveInfinity);
+    }
+
     /// <summary>Upper bound on translation (m) over nodes and member interiors.</summary>
     public double MaxTranslationM => fieldBounds.Value.Translation;
     /// <summary>Upper bound on rotation (rad) over nodes and member interiors.</summary>
@@ -181,10 +203,12 @@ public sealed class FrameSolution
     /// <summary>|K u − f| / |f| on the free DOFs (0 when there is no load).</summary>
     public double RelativeResidual { get; }
     /// <summary>
-    /// Largest stress indicator |N|/A + |My|/Wy + |Mz|/Wz (Pa) at element ends, element mid-points and point loads.
-    /// NaN when no section has stress data.
+    /// Upper bound on peak axial plus bending stress (Pa). Tubes use resultant bending.
+    /// NaN if any member lacks area or either section modulus.
     /// </summary>
     public double MaxStressPa { get; }
+    /// <summary>Conservative circular-section transverse plus torsional shear screen (Pa).</summary>
+    public double MaxShearPa => frame.ShearBound(this);
     /// <summary>Member with <see cref="MaxStressPa"/>, or null.</summary>
     public string? MaxStressMember { get; }
 
@@ -220,6 +244,7 @@ public sealed partial class PreparedFrame
     sealed class Elem
     {
         public int A, B, Member;
+        public (double X, double Y, double Z) Start, End;
         public double L, EA, EIy, EIz, GJ;
         public FrameSection Section = null!;
         public double[,] T = null!;      // 12×12 rotation, global → local
@@ -238,7 +263,7 @@ public sealed partial class PreparedFrame
     readonly List<Elem> elements = new();
     readonly int[] map;
     readonly int freeCount;
-    readonly double[,]? factor;
+    readonly StiffnessFactor? factor;
     readonly double[] springs;
     readonly bool[] reportDof;
     readonly int ne;
@@ -271,11 +296,23 @@ public sealed partial class PreparedFrame
             m.EndA?.Validate(m.Id);
             m.EndB?.Validate(m.Id);
             int a = NodeIndex(m.NodeA), b = NodeIndex(m.NodeB);
+            var span = FrameSolution.Norm(pos[b].X - pos[a].X, pos[b].Y - pos[a].Y, pos[b].Z - pos[a].Z);
+            StructuralInputs.Limit(m.PhysicalLengthM, nameof(m.PhysicalLengthM), true);
+            var length = m.PhysicalLengthM ?? span;
+            if (!(span > 1e-9) || length > span + 1e-9)
+                throw new ArgumentException($"member '{m.Id}': invalid span or physical length exceeds node spacing");
+            var arm = Math.Max(0, (span - length) / 2);
+            (double X, double Y, double Z) Point(int k)
+            {
+                if (arm == 0 && k == 0) return pos[a];
+                if (arm == 0 && k == ne) return pos[b];
+                var t = arm == 0 ? (double)k / ne : (arm + length * k / ne) / span;
+                return (pos[a].X + t * (pos[b].X - pos[a].X), pos[a].Y + t * (pos[b].Y - pos[a].Y), pos[a].Z + t * (pos[b].Z - pos[a].Z));
+            }
             var chain = new List<int> { a };
             for (var k = 1; k < ne; k++)
             {
-                var t = (double)k / ne;
-                pos.Add((pos[a].X + t * (pos[b].X - pos[a].X), pos[a].Y + t * (pos[b].Y - pos[a].Y), pos[a].Z + t * (pos[b].Z - pos[a].Z)));
+                pos.Add(Point(k));
                 chain.Add(pos.Count - 1);
                 keys.Add($"{m.Id}#{k}");
             }
@@ -283,8 +320,16 @@ public sealed partial class PreparedFrame
             var s = m.Section;
             for (var k = 0; k < ne; k++)
             {
-                var (kl, T, L) = FrameKernel.Element(pos[chain[k]], pos[chain[k + 1]], s.EA, s.EIy, s.EIz, s.GJ);
-                var e = new Elem { A = chain[k], B = chain[k + 1], Member = mi, L = L, EA = s.EA, EIy = s.EIy, EIz = s.EIz, GJ = s.GJ, Section = s, T = T, Kl = kl };
+                var (kl, T, L) = FrameKernel.Element(Point(k), Point(k + 1), s.EA, s.EIy, s.EIz, s.GJ, m.RollRad);
+                // Local displacement of a rigid end offset is u + rotation cross (offset,0,0).
+                // T-transpose transfers the corresponding force and moment back to the joint.
+                if (arm > 0)
+                    for (var j = 0; j < 3; j++)
+                    {
+                        if (k == 0) { T[1, 3+j] += arm * T[5, 3+j]; T[2, 3+j] -= arm * T[4, 3+j]; }
+                        if (k == ne - 1) { T[7, 9+j] -= arm * T[11, 9+j]; T[8, 9+j] += arm * T[10, 9+j]; }
+                    }
+                var e = new Elem { Start = Point(k), End = Point(k+1), A = chain[k], B = chain[k + 1], Member = mi, L = L, EA = s.EA, EIy = s.EIy, EIz = s.EIz, GJ = s.GJ, Section = s, T = T, Kl = kl };
                 Condense(e, k == 0 ? m.EndA : null, k == ne - 1 ? m.EndB : null, m.Id);
                 e.Kg = FrameKernel.Multiply(FrameKernel.Transpose(T), FrameKernel.Multiply(e.Kc, T));
                 if (s.MassPerMetre > 0)
@@ -321,7 +366,7 @@ public sealed partial class PreparedFrame
         map = new int[n6];
         for (var d = 0; d < n6; d++) map[d] = fixedDof[d] ? -1 : freeCount++;
 
-        var K = new double[freeCount, freeCount];
+        var K = new StiffnessFactor(freeCount, model.Storage);
         foreach (var e in elements)
             for (var r = 0; r < 12; r++)
             {
@@ -330,12 +375,12 @@ public sealed partial class PreparedFrame
                 for (var c = 0; c < 12; c++)
                 {
                     var gc = map[(c < 6 ? e.A : e.B) * 6 + c % 6];
-                    if (gc >= 0) K[gr, gc] += e.Kg[r, c];
+                    if (gc >= 0) K.Add(gr, gc, e.Kg[r, c]);
                 }
             }
-        for (var d = 0; d < n6; d++) if (map[d] >= 0) K[map[d], map[d]] += springs[d];
+        for (var d = 0; d < n6; d++) if (map[d] >= 0) K.Add(map[d], map[d], springs[d]);
         // Pivot check against each DOF's own diagonal term, so translation and rotation units do not mix.
-        var bad = FrameKernel.Cholesky(K, (_, diag) => 1e-10 * Math.Abs(diag), out var minRatio);
+        var bad = K.Factorise(out var minRatio);
         MinPivotRatio = minRatio;
         if (bad >= 0)
         {
@@ -444,6 +489,7 @@ public sealed partial class PreparedFrame
                 Array.Copy(u, start.A * 6, joint, 0, 6);
                 Array.Copy(u, end.B * 6, joint, 6, 6);
                 var local = FrameKernel.MultiplyVec(start.T, joint);
+                Array.Copy(FrameKernel.MultiplyVec(end.T, joint), 6, local, 6, 6);
                 for (var k = 1; k < ne; k++)
                 {
                     var (shape, slope) = Shape((double)k / ne, start.L * ne);
@@ -489,7 +535,7 @@ public sealed partial class PreparedFrame
         var l = LocalField(solution, ei, xi);
         var dg = RotateBack(e.T, l[0], l[1], l[2]);
         var rg = RotateBack(e.T, l[3], l[4], l[5]);
-        var p = pos[e.A]; var q = pos[e.B];
+        var p = e.Start; var q = e.End;
         double ox = p.X + xi * (q.X - p.X), oy = p.Y + xi * (q.Y - p.Y), oz = p.Z + xi * (q.Z - p.Z);
         var reference = new double[16];
         for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) reference[r * 4 + c] = e.T[c, r];
@@ -707,7 +753,7 @@ public sealed partial class PreparedFrame
         }
         var ff = new double[freeCount];
         for (var d = 0; d < n6; d++) if (map[d] >= 0) ff[map[d]] = f[d];
-        var uf = FrameKernel.Solve(factor, ff);
+        var uf = factor.Solve(ff);
         var u = new double[n6];
         for (var d = 0; d < n6; d++) if (map[d] >= 0) u[d] = uf[map[d]];
 
@@ -747,6 +793,35 @@ public sealed partial class PreparedFrame
     }
 
     /// <summary>Largest |N|/A + |My|/Wy + |Mz|/Wz over element ends, mid-points and point-load positions.</summary>
+    internal double ShearBound(FrameSolution s)
+    {
+        double peak = 0;
+        for (var ei = 0; ei < elements.Count; ei++)
+        {
+            var e = elements[ei];
+            var section = e.Section;
+            if (!section.Circular || !section.HasCompleteStressData) return double.NaN;
+            foreach (var (a, b) in Spans(s, ei, 0, 1))
+            {
+                // Resultant shear is affine and torsion constant inside this span.
+                var end = s.EndF[ei];
+                double y = end[1], z = end[2], torque = end[3];
+                if (s.Points[ei] is { } points)
+                    foreach (var (xi, force, moment) in points)
+                        if (xi <= a) { y += force[1]; z += force[2]; torque += moment[0]; }
+                double At(double t)
+                {
+                    var q = s.Q[ei];
+                    var shear = double.Hypot(y + (q?[1] ?? 0) * t * e.L, z + (q?[2] ?? 0) * t * e.L);
+                    // 2V/A bounds the neutral-axis beam shear of a circular annulus.
+                    return 2 * shear / section.AreaM2 + Math.Abs(torque) / (2 * section.Wy);
+                }
+                peak = Math.Max(peak, Math.Max(At(a), At(b)));
+            }
+        }
+        return peak;
+    }
+
     internal (double Max, string? Member) MaxStress(FrameSolution s)
     {
         double best = double.NaN;
@@ -754,30 +829,42 @@ public sealed partial class PreparedFrame
         for (var ei = 0; ei < elements.Count; ei++)
         {
             var e = elements[ei];
-            if (!e.Section.HasStressData) continue;
-            var xs = new List<(double X, bool Incl)> { (0, false), (e.L / 2, false), (e.L, true) };
-            if (s.Points[ei] is { } pts) foreach (var p in pts) { xs.Add((p.Xi * e.L, false)); xs.Add((p.Xi * e.L, true)); }
-            foreach (var (x, incl) in xs)
+            if (!e.Section.HasCompleteStressData) return (double.NaN, Model.Members[e.Member].Id);
+            foreach (var (a, b) in Spans(s, ei, 0, 1))
             {
-                var v = SectionStress(e, s, ei, x, incl);
+                // N is linear and bending moments are quadratic between load jumps.
+                Vector At(double t, bool after)
+                {
+                    var (n, y, z) = SectionForces(e, s, ei, t * e.L, after);
+                    return new Vector(n / e.Section.AreaM2, y / e.Section.Wy, z / e.Section.Wz);
+                }
+                var left = At(a, true);
+                var right = At(b, false);
+                var control = 2 * At((a + b) / 2, false) - 0.5 * (left + right);
+                var v = StressBound(left, control, right, e.Section.Circular, 0);
                 if (double.IsNaN(best) || v > best) { best = v; member = Model.Members[e.Member].Id; }
             }
         }
         return (best, member);
     }
 
-    static double SectionStress(Elem e, FrameSolution s, int ei, double x, bool includeAtX)
+    // Convex stress measure on a quadratic Bezier segment. The control polygon
+    // bounds the entire span, including extrema between the sampling stations.
+    static double StressBound(Vector a, Vector b, Vector c, bool circular, int depth)
     {
-        var (n, my, mz) = SectionForces(e, s, ei, x, includeAtX);
-        var sec = e.Section;
-        double sigma = 0;
-        if (sec.AreaM2 > 0) sigma += Math.Abs(n) / sec.AreaM2;
-        if (sec.Wy > 0) sigma += Math.Abs(my) / sec.Wy;
-        if (sec.Wz > 0) sigma += Math.Abs(mz) / sec.Wz;
-        return sigma;
+        double Stress(Vector v) => Math.Abs(v.X) + (circular
+            ? double.Hypot(v.Y, v.Z) : Math.Abs(v.Y) + Math.Abs(v.Z));
+        var end = Math.Max(Stress(a), Stress(c));
+        var upper = Math.Max(end, Stress(b));
+        if (!double.IsFinite(upper)) throw new ArithmeticException("non-finite stress");
+        if (depth >= 24 || upper <= end * (1 + 1e-10) + 1e-8) return upper;
+        var l = 0.5 * (a + b);
+        var r = 0.5 * (b + c);
+        var mid = 0.5 * (l + r);
+        return Math.Max(StressBound(a, l, mid, circular, depth + 1),
+                        StressBound(mid, r, c, circular, depth + 1));
     }
 
-    /// <summary>Axial force N (tension positive) and bending moments at x of element <paramref name="ei"/>, local axes.</summary>
     static (double N, double My, double Mz) SectionForces(Elem e, FrameSolution s, int ei, double x, bool includeAtX)
     {
         // Free body [0, x]: end force at 0, loads inside, uniform load; the section action is −(sum).
@@ -804,8 +891,6 @@ public sealed partial class PreparedFrame
         return (-fx, -my, -mz);
     }
 
-    /// <summary>Axial force at the element mid-point (tension positive).</summary>
-    static double MidAxialForce(Elem e, FrameSolution s, int ei) => SectionForces(e, s, ei, e.L / 2, false).N;
 
     /// <summary>
     /// Element interpolation at ξ: rows of <c>n</c> give local u, v, w; rows of <c>dn</c> give θx, θy (= −w′), θz (= v′),

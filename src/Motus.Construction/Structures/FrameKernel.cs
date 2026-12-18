@@ -14,7 +14,7 @@ internal static class FrameKernel
     /// ux, uy, uz, rx, ry, rz.
     /// </summary>
     internal static (double[,] K, double[,] T, double L) Element((double X, double Y, double Z) p, (double X, double Y, double Z) q,
-        double ea, double eiy, double eiz, double gj)
+        double ea, double eiy, double eiz, double gj, double rollRad = 0)
     {
         double dx = q.X - p.X, dy = q.Y - p.Y, dz = q.Z - p.Z;
         var L = Math.Sqrt(dx * dx + dy * dy + dz * dz);
@@ -23,6 +23,13 @@ internal static class FrameKernel
         double[] refAxis = Math.Abs(ex[1]) < 0.9 ? new[] { 0.0, 1, 0 } : new[] { 1.0, 0, 0 };
         var ez = Normalize(Cross(ex, refAxis));
         var ey = Cross(ez, ex);
+        if (!double.IsFinite(rollRad)) throw new ArgumentOutOfRangeException(nameof(rollRad));
+        if (rollRad != 0)
+        {
+            var (sin, cos) = Math.SinCos(rollRad);
+            for (var i = 0; i < 3; i++)
+                (ey[i], ez[i]) = (cos * ey[i] + sin * ez[i], cos * ez[i] - sin * ey[i]);
+        }
         var T = new double[12, 12];
         for (var blk = 0; blk < 4; blk++)
             for (var c = 0; c < 3; c++)

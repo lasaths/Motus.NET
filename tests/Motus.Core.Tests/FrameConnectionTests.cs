@@ -142,4 +142,47 @@ public class FrameConnectionTests
         Assert.False(fail.WithinLimits);
         Assert.Contains(fail.Diagnostics, m => m.Contains("stress"));
     }
+
+    [Fact]
+    public void MixedLoadingFindsPeakBetweenLoadStations()
+    {
+        var f = Beam(new[] { new FrameSupport("A"), new FrameSupport("B") },
+            FrameEndConnection.Pinned, FrameEndConnection.Pinned, Sec with { MassPerMetre = 1 }, 1, -1);
+        var s = f.Solve(new[] { new MemberWrench("AB", 0.25, 0, 0, -1) });
+        Near(0.1953125 * L * L / Sec.Wy, s.MaxStressPa);
+    }
+
+    [Fact]
+    public void CircularBendingIsInvariantAndPartialSectionsAreUnknown()
+    {
+        var load = new[] { new MemberWrench("AB", 1, 0, 3, 4) };
+        var supports = new[] { new FrameSupport("A") };
+        Near(5 * L / Sec.Wy, Beam(supports).Solve(load).MaxStressPa);
+        Assert.True(double.IsNaN(Beam(supports, section: Sec with { Wy = 0 }).Solve(load).MaxStressPa));
+    }
+
+    [Fact]
+    public void PureTorsionHasShearEvenWithoutBending()
+    {
+        var f = Beam(new[] { new FrameSupport("A") });
+        var result = f.Solve(new[] { new MemberWrench("AB", 1, 0, 0, 0, 10) });
+        Near(10 / (2 * Sec.Wy), result.MaxShearPa);
+    }
+
+    [Fact]
+    public void NominalPostCannotFitBelowSaggedTip()
+    {
+        var model = new FrameModel(new[] { new FrameNode("A", 0, 0, 1), new FrameNode("B", 2, 0, 1), new FrameNode("C", 2, 0, 0) },
+            new[] { new FrameMember("AB", "A", "B", Sec), new FrameMember("BC", "B", "C", Sec) },
+            new[] { new FrameSupport("A"), new FrameSupport("C") }, (0, 0, -9.81));
+        var beam = PreparedFrame.Prepare(model with { Members = model.Members.Take(1).ToArray() });
+        var loaded = beam.Solve(new[] { new MemberWrench("AB", 1, 0, 0, -10) });
+        var post = model.Members[1];
+        Assert.True(StagedFrame.InstallationMismatch(model, post, loaded)
+            < StagedFrame.InstallationMismatch(model, post, beam.SelfWeight!));
+        var staged = StagedFrame.Prepare(model, new[] { new AssemblyStage("beam", new[] { "AB" }),
+            new AssemblyStage("post", new[] { "BC" }) { FitToleranceM = 1e-6 } });
+        Assert.Equal(FrameStatus.IncompatibleAttachment, staged.Status);
+        Assert.Contains("length mismatch", staged.Note);
+    }
 }

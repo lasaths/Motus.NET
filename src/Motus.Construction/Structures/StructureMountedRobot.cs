@@ -40,10 +40,15 @@ public sealed record CouplingOptions
     public double? MaxTranslationM { get; init; }
     /// <summary>Optional limit on the largest structure rotation (rad); null = no check.</summary>
     public double? MaxRotationRad { get; init; }
+    /// <summary>Limit first-order physical member chord deviation to span divided by this value.</summary>
+    public double? SpanDivisor { get; init; }
     /// <summary>
-    /// Optional limit on the stress indicator |N|/A + |My|/Wy + |Mz|/Wz (Pa); null = no check. Needs section A or W values.
+    /// Optional limit on the stress indicator |N|/A + |My|/Wy + |Mz|/Wz (Pa); null = no check. Requires A, Wy and Wz for every member. Tubes use resultant bending.
     /// </summary>
     public double? MaxStressPa { get; init; }
+    public bool CheckSecondOrderDrift { get; init; }
+    public double? MaxShearPa { get; init; }
+    public double? MinBucklingFactor { get; init; }
 }
 
 /// <summary>Result of one robot state on the flexible structure. Physical values only; no display scale.</summary>
@@ -157,9 +162,17 @@ public static partial class StructureMountedRobot
         return (links, total, diagnostics);
     }
 
-    static bool CheckLimits(FrameSolution solution, CouplingOptions o, List<string> diagnostics)
+    internal static bool CheckLimits(FrameSolution solution, CouplingOptions o, List<string> diagnostics)
     {
         var ok = true;
+        if (o.SpanDivisor is double divisor)
+            foreach (var member in solution.Frame.Model.Members)
+            {
+                var check = FrameVerification.MemberDeflection(solution, member.Id, divisor);
+                if (check.Status == CheckStatus.Passed) continue;
+                diagnostics.Add($"{member.Id}: chord deviation {check.Demand:G6} m, limit {check.Limit:G6} m ({check.Status})");
+                ok = false;
+            }
         if (o.MaxTranslationM is { } maxT && solution.MaxTranslationM > maxT)
         {
             ok = false;
@@ -170,12 +183,42 @@ public static partial class StructureMountedRobot
             ok = false;
             diagnostics.Add($"rotation {solution.MaxRotationRad:E3} rad over the limit {maxR:E3} rad");
         }
+        if (o.CheckSecondOrderDrift)
+        {
+            var drift = solution.SecondOrder;
+            if (drift is null)
+            {
+                diagnostics.Add("second-order tangent unstable or mesh too coarse");
+                ok = false;
+            }
+            else if ((o.MaxTranslationM is { } t && drift.Value.TranslationM > t)
+                || (o.MaxRotationRad is { } r && drift.Value.RotationRad > r))
+            {
+                diagnostics.Add($"second-order drift exceeds limits ({drift.Value.TranslationM:G6} m, {drift.Value.RotationRad:G6} rad)");
+                ok = false;
+            }
+        }
+        if (o.MaxShearPa is { } shear && !(solution.MaxShearPa <= shear))
+        {
+            ok = false;
+            diagnostics.Add($"shear stress exceeds {shear:G6} Pa or circular section properties are missing");
+        }
+        if (o.MinBucklingFactor is { } minimum)
+        {
+            var buckling = solution.Frame.LinearBuckling(solution);
+            if (!buckling.Converged || !(buckling.LoadFactor >= minimum))
+            {
+                ok = false;
+                diagnostics.Add(buckling.Converged ? $"buckling factor {buckling.LoadFactor:G5} below {minimum:G5}"
+                    : "buckling mode unresolved; refine the frame mesh");
+            }
+        }
         if (o.MaxStressPa is { } maxS)
         {
             if (double.IsNaN(solution.MaxStressPa))
             {
                 ok = false;
-                diagnostics.Add("stress limit set, but no section has area or section modulus data");
+                diagnostics.Add($"stress unavailable: member {solution.MaxStressMember} requires area, Wy and Wz");
             }
             else if (solution.MaxStressPa > maxS)
             {
