@@ -28,7 +28,8 @@ public sealed partial class PreparedFrame
         StructuralInputs.Limit(relativeTolerance, nameof(relativeTolerance), true);
 
         var n = freeCount;
-        var (h, compression) = GeometricStiffness(solution);
+        var (h, compression, unresolved) = GeometricStiffness(solution);
+        if (unresolved) return new BucklingResult(double.NaN, false, 0, null);
         if (!compression) return new BucklingResult(double.PositiveInfinity, true, 0, null);
         if (n == 0) return new BucklingResult(double.NaN, false, 0, null);
 
@@ -106,7 +107,7 @@ public sealed partial class PreparedFrame
         return new BucklingResult(double.NaN, false, maxIterations, null);
     }
 
-    (double[,] Matrix, bool Compression) GeometricStiffness(FrameSolution solution)
+    (double[,] Matrix, bool Compression, bool Unresolved) GeometricStiffness(FrameSolution solution)
     {
         // −K_G per element in global node DOFs (positive for compression).
         var n = freeCount;
@@ -115,12 +116,13 @@ public sealed partial class PreparedFrame
         for (var ei = 0; ei < elements.Count; ei++)
         {
             var e = elements[ei];
+            var compressed = false;
             var g = new double[12, 12];
             foreach (var (a, b) in Spans(solution, ei, 0, 1))
             {
                 var left = -SectionForces(e, solution, ei, a * e.L, true).N;
                 var right = -SectionForces(e, solution, ei, b * e.L, false).N;
-                compression |= Math.Max(left, right) > 0;
+                compressed |= Math.Max(left, right) > 0;
                 // Cubic Hermite slopes squared times linear axial force have degree five.
                 for (var k = -1; k <= 1; k++)
                 {
@@ -134,13 +136,35 @@ public sealed partial class PreparedFrame
                 }
             }
             var transform = e.Idx is null ? e.T : FrameKernel.Multiply(SideMap(e), e.T);
+            compression |= compressed;
+            // A one-element column with fixed transverse translations and condensed
+            // end rotations can lose all curvature in a bending plane. Another
+            // member supplying a global mode cannot resolve that missing mode.
+            if (compressed && ne == 1)
+            {
+                for (var axis = 1; axis <= 2; axis++)
+                {
+                    var bending = false;
+                    for (var j = 0; j < 12; j++)
+                    {
+                        if (Index(j) < 0) continue;
+                        var chord = (transform[axis + 6, j] - transform[axis, j]) / e.L;
+                        var sign = axis == 1 ? 1 : -1;
+                        var rotation = 6 - axis;
+                        if (Math.Abs(sign * transform[rotation, j] - chord) > 1e-10 ||
+                            Math.Abs(sign * transform[rotation + 6, j] - chord) > 1e-10)
+                        { bending = true; break; }
+                    }
+                    if (!bending) return (h, true, true);
+                }
+            }
             var global = FrameKernel.Multiply(FrameKernel.Transpose(transform), FrameKernel.Multiply(g, transform));
             int Index(int i) => map[(i < 6 ? e.A : e.B) * 6 + i % 6];
             for (var i = 0; i < 12; i++)
                 for (var j = 0; j < 12; j++)
                     if (Index(i) >= 0 && Index(j) >= 0) h[Index(i), Index(j)] += global[i, j];
         }
-        return (h, compression);
+        return (h, compression, false);
     }
 
     /// <summary>Small-displacement P-delta screen with axial forces held at their linear values.
@@ -151,7 +175,8 @@ public sealed partial class PreparedFrame
         ArgumentNullException.ThrowIfNull(solution);
         if (factor is null || solution.Frame.FactorKey != FactorKey)
             throw new ArgumentException("expected a solution of this prepared frame", nameof(solution));
-        var (g, compression) = GeometricStiffness(solution);
+        var (g, compression, unresolved) = GeometricStiffness(solution);
+        if (unresolved) return null;
         if (!compression) return (solution.MaxTranslationM, solution.MaxRotationRad);
         if (ne < 2 || freeCount == 0) return null;
         // (K - G) du = G u. Recover the incremental elastic field with

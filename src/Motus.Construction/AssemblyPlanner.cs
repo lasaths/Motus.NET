@@ -126,16 +126,24 @@ public static class AssemblyPlanner
                 // Bind for this call, configured for this site (ground pads, start clamp).
                 if (cell is not null) BambooTrussMotion.UseCell(cell);
                 var tasks = request.Tasks;
+                BambooTrussMotion.TrussBuild? verified = null;
                 var searchError = "";
                 if (tasks is null && request.Search is not null && cell is not null)
                 {
                     var r = BambooBuildSearch.Run(cell, request.Search);
-                    if (r.Complete) tasks = r.Tasks;
+                    if (r.Complete)
+                    {
+                        tasks = r.Tasks;
+                        verified = r.VerifiedBuild;
+                        if (request.Search.Stability is not null && verified is null)
+                            searchError = "structural search returned no verified trajectory";
+                    }
                     else searchError = $"build search incomplete — {r.Order.Count}/{BambooTrussLayout.Members.Count} members; {r.StopReason}";
                 }
                 tasks ??= BambooTrussMotion.ShippedTasks();
                 // Live: the sequence runner (pick / place / park / walk, structure-graph rules), as for the shipped sequence.
                 var build = searchError.Length > 0 ? new BambooTrussMotion.TrussBuild { Error = searchError, Tasks = tasks.ToList() }
+                    : verified is not null ? verified
                     : request.UseShippedPlan
                     ? BambooTrussMotion.BuildAsync(tasks, null, useCache: true).GetAwaiter().GetResult()
                     : BambooTrussMotion.RunSequence(tasks);

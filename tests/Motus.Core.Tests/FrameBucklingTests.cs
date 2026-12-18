@@ -75,6 +75,8 @@ public class FrameBucklingTests
         var stable = Case(0.5);
         var drift = f.SecondOrderDrift(stable);
         Assert.True(drift.HasValue && drift.Value.TranslationM > stable.MaxTranslationM);
+        var limits = new CouplingOptions { CheckSecondOrderDrift = true, MaxTranslationM = 0.003 };
+        Assert.Equal(drift!.Value.TranslationM / 0.003, StructureTrajectoryValidator.Utilisation(stable, limits), 8);
         Assert.Null(f.SecondOrderDrift(Case(1.1)));
     }
 
@@ -90,5 +92,21 @@ public class FrameBucklingTests
         var result = f.LinearBuckling(solution);
         var critical = Math.PI * Math.PI * Sec.EIy / (4 * L * L);
         Assert.True(result.Converged && Math.Abs(result.LoadFactor * P / critical - 1) < 1e-5);
+    }
+
+    [Fact]
+    public void ResolvedCantileverCannotMaskUnresolvedPinnedColumn()
+    {
+        var pin = FrameEndConnection.Pinned;
+        var model = new FrameModel(new[] { new FrameNode("A",0,0,0), new FrameNode("B",0,0,L),
+            new FrameNode("C",1,0,0), new FrameNode("D",1,0,L) },
+            new[] { new FrameMember("AB","A","B",Sec,pin,pin), new FrameMember("CD","C","D",Sec) },
+            new[] { new FrameSupport("A"), new FrameSupport("B", FrameDofs.All & ~FrameDofs.Uz), new FrameSupport("C") },
+            (0,0,-9.81), 1);
+        var loads = new[] { new MemberWrench("AB",1,0,0,-6000), new MemberWrench("CD",1,0,0,-100) };
+        var coarse = PreparedFrame.Prepare(model);
+        Assert.False(coarse.LinearBuckling(coarse.Solve(loads)).Converged);
+        var fine = PreparedFrame.Prepare(model with { ElementsPerMember = 8 });
+        Assert.InRange(fine.LinearBuckling(fine.Solve(loads)).LoadFactor, 0.71, 0.74);
     }
 }

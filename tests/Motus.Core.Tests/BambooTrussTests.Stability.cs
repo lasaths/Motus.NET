@@ -16,6 +16,10 @@ public partial class BambooTrussTests
         Assert.True(r.Complete, string.Join("\n", r.Log));
         Assert.DoesNotContain(r.Log, l => l.Contains("stability check", StringComparison.Ordinal));
         Assert.Equal(System.Text.Json.JsonSerializer.Serialize(BambooTrussMotion.ShippedTasks()), System.Text.Json.JsonSerializer.Serialize(r.Tasks));
+        var build = Assert.IsType<BambooTrussMotion.TrussBuild>(r.VerifiedBuild);
+        Assert.NotEmpty(build.Keys);
+        foreach (var member in build.Built)
+            Assert.EndsWith(":Open", Assert.Single(build.Keys, k => k.ReleasedMember == member).Label);
         var graph = BambooStructureGraph.FromLayout();
         for (var n = 1; n <= r.Order.Count; n++)
         {

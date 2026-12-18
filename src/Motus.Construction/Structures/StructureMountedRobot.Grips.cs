@@ -90,10 +90,10 @@ public static partial class StructureMountedRobot
         var gripInRoot = grips.Select(g => Transforms.Multiply(mats[tree.IndexOfLink(g.Link)], g.GripInLink)).ToArray();
         var anchor = ReferenceGrip(grips);
         var baseRef = Transforms.Multiply(refPts[anchor].ReferenceFrame, Transforms.Inverse(gripInRoot[anchor]));
-        double[] Gap(double[] pose, int i)
+        double[] Gap(double[] pose, int i, double[]? target = null)
         {
             var w = Transforms.Multiply(pose, gripInRoot[i]);
-            var local = Transforms.Multiply(Transforms.Inverse(refPts[i].ReferenceFrame), w);
+            var local = Transforms.Multiply(Transforms.Inverse(target ?? refPts[i].ReferenceFrame), w);
             var rot = Transforms.ToFrame(local);
             var sin = FrameSolution.Norm(rot.Qx, rot.Qy, rot.Qz);
             var scale = sin == 0 ? 0 : 2 * Math.Atan2(sin, Math.Abs(rot.Qw)) * Math.CopySign(1, rot.Qw) / sin;
@@ -101,7 +101,7 @@ public static partial class StructureMountedRobot
         }
         // A pin or slider alone cannot define the root pose. Fit all rigid
         // directions together, leaving unconstrained coordinates at their seed.
-        if (Enumerable.Range(0, 6).Any(d => !double.IsPositiveInfinity((grips[anchor].Stiffness ?? GripStiffness.Rigid)[d])))
+        if (n > 1)
         {
             for (var pass = 0; pass < 16; pass++)
             {
@@ -284,6 +284,16 @@ public static partial class StructureMountedRobot
         for (var i = 0; i < n; i++)
         {
             var pt = points[i].DeformedFrame;
+            if (converged)
+            {
+                var residual = Gap(robotBase, i, pt);
+                var stiffness = grips[i].Stiffness ?? GripStiffness.Rigid;
+                for (var d = 0; d < 6; d++)
+                    if (double.IsPositiveInfinity(stiffness[d]) &&
+                        !(Math.Abs(residual[d]) <= (d < 3 ? compatibilityTolM : compatibilityTolRad)))
+                        return Fail(FrameStatus.IncompatibleAttachment,
+                            $"loaded grip {i} on '{grips[i].MemberId}' does not close, local DOF {d} residual {residual[d]:G6} {(d < 3 ? "m" : "rad")}");
+            }
             double rx = pt[3] - com.Item1, ry = pt[7] - com.Item2, rz = pt[11] - com.Item3;
             var f = loads[i].Force;
             var m = loads[i].Moment;

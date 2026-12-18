@@ -53,12 +53,21 @@ For a separate report on a specific joint path, use [StructureTrajectoryValidato
 
 1. **Screen the next member.** The search checks that each connected part reaches an anchor, solves the proposed partial frame under self-weight and rejects mechanisms or limit violations. The ranking penalty is `RankPerMetre` times the maximum displacement in metres. This first check reconstructs the active frame to compare candidates quickly.
 2. **Recover construction history.** Confirmation rebuilds the accepted order with [StagedFrame](../src/Motus.Construction/Structures/StagedFrame.cs). Each stage retains the earlier deformation and internal forces, then applies the new members' weight to the enlarged frame. A later brace helps carry subsequent loads without undoing earlier sag. In contrast, `StagingMode.Reconstruct` applies all active weight to the current frame at once.
-3. **Check the moving load.** [BambooBuildSearch](../src/Motus.Construction/Bamboo/BambooBuildSearch.cs) samples joint motion at the planner's verification step. It projects the supporting jaw onto the clamped member, evaluates the robot's centre of mass and adds the carried member at its recorded offset from the right jaw. On final release the installed frame takes the new member's weight. A failed check rejects the candidate so the search can try another sequence.
+3. **Check the moving load.** [BambooBuildSearch](../src/Motus.Construction/Bamboo/BambooBuildSearch.cs) checks the same joint and jaw samples as motion verification, including both payload states at transitions. It projects the supporting jaw onto the clamped member, evaluates the robot's centre of mass and adds the carried member at its recorded offset from the right jaw. The opening key transfers the cane's weight to the structure. A parked relay acts as a temporary cantilever until the jaw picks it up again. A failed check rejects the candidate so the search can try another sequence.
 
+A completed structural search returns the exact motion keys it checked.
+The planner checks clamp force and moment about the supporting jaw even when a rigid stake carries the robot.
+For installation, it evaluates the loaded frame immediately before release, including the carried cane.
 New members enter stress-free.
 Set `FitToleranceM` to reject a nominal member whose length differs from the distance between its displaced endpoints by more than the available clearance.
 A previously unused node starts at its design position.
 The check does not calculate the force needed to pull a misaligned joint into place.
+
+The flexible span is the physical cane length.
+Two equal rigid, massless offsets bridge the gaps to the node centres.
+Each offset transfers force and moment and moves with the joint rotation.
+For example, a 240 mm cane between nodes 300 mm apart has two 30 mm offsets.
+Only the 240 mm cane contributes weight and flexible beam length.
 
 ## The frame model
 
@@ -112,6 +121,7 @@ The solver updates the robot pose as the member deforms and repeats the load cal
 For a general robot, [StructureMountedRobot](../src/Motus.Construction/Structures/StructureMountedRobot.cs) accepts explicit link masses or `LinkMass.FromTree` from URDF inertials.
 [EvaluateGrips](../src/Motus.Construction/Structures/StructureMountedRobot.Grips.cs) distributes loads across several grips using frame and grip compliance.
 Released directions transmit no load, finite stiffness represents a spring, and rigid directions require compatibility.
+The solver fits all rigid constraints together and checks them again at the deformed pose.
 The solver checks final force and moment balance about the robot centre of mass.
 The bamboo search does not infer a multi-grip load split from simultaneous jaw contact.
 
@@ -123,7 +133,7 @@ The bamboo search does not infer a multi-grip load split from simultaneous jaw c
 | Normal stress | `MaxStressPa` limits combined axial and bending stress. Missing area or either section modulus on any member makes a requested stress check fail. |
 | Shear | `MaxShearPa` optionally screens circular tubes for transverse shear plus torsion. |
 | Buckling | `MinBucklingFactor` optionally requires the first positive critical load multiplier to reach a chosen minimum. An unresolved mode fails this check. |
-| Second-order drift | `CheckSecondOrderDrift` checks amplified drift with axial forces held at their linear values. It does not update grip sharing or collision geometry. |
+| Second-order drift | `CheckSecondOrderDrift` checks amplified drift with axial forces held at their linear values. Reported drift and utilisation use the larger of linear and amplified values. It does not update grip sharing or collision geometry. |
 | Attachment | `ClampCapacity` limits resultant force and moment at the bamboo mount. The general trajectory validator also accepts `GripCapacities` and per-driver `MaxDriverEffort` in N·m or N. |
 | Collision | `CheckDeformedCollisions` adds a sampled capsule screen during bamboo confirmation. The general validator's `RequireDeformedStructure` requires a base-aware checker and coverage of all members. |
 

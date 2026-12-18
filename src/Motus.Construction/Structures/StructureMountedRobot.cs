@@ -175,7 +175,7 @@ public static partial class StructureMountedRobot
         }
         if (o.CheckSecondOrderDrift)
         {
-            var drift = solution.Frame.SecondOrderDrift(solution);
+            var drift = solution.SecondOrder;
             if (drift is null)
             {
                 diagnostics.Add("second-order tangent unstable or mesh too coarse");

@@ -11,7 +11,10 @@ namespace Motus.Construction;
 public sealed class BambooStructureGraph
 {
     public sealed record Node(string Name, double X, double Y, double Z, bool IsAnchor, string? AnchorColumn);
-    public sealed record Edge(string Id, string A, string B);
+    public sealed record Edge(string Id, string A, string B)
+    {
+        public double? PhysicalLengthM { get; init; }
+    }
 
     public IReadOnlyList<Node> Nodes { get; }
     public IReadOnlyList<Edge> Edges { get; }
@@ -54,7 +57,7 @@ public sealed class BambooStructureGraph
         var columns = BambooTrussLayout.Stakes.ToDictionary(s => s.Name.StartsWith("anchor-", StringComparison.Ordinal) ? s.Name["anchor-".Length..] : s.Name, s => s.Name);
         return new BambooStructureGraph(
             BambooTrussLayout.FootNodes.Select(n => new Node(n.Name, n.X, n.Y, n.Z, columns.ContainsKey(n.Name), columns.GetValueOrDefault(n.Name))),
-            BambooTrussLayout.Members.Select(m => new Edge(m.Id, m.NodeA, m.NodeB)));
+            BambooTrussLayout.Members.Select(m => new Edge(m.Id, m.NodeA, m.NodeB) { PhysicalLengthM = m.Length }));
     }
 
     public Edge EdgeOf(string id) => Edges.Single(e => e.Id == id);

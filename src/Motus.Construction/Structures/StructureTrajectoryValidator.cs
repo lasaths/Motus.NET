@@ -205,7 +205,7 @@ public static class StructureTrajectoryValidator
                 for (var g = 0; g < caps.Count; g++)
                     caps[g].Check(g, r.Loads[g], failures);
             if (o.MaxDriverEffort is { } effort)
-                StaticEffort.Check(fk, q, masses, frame.Model.Gravity, r.Base, grips, r.Loads, effort, failures);
+                StaticEffort.Check(fk, q, masses, frame.Model.Gravity, r.Base, grips, r.Loads, effort, failures, s, r.Links);
 
             // TCP drift: deformed pose against the pose on the rigid (reference) structure.
             fk.ComputeLinkTransformsInto(q, mats);
@@ -232,10 +232,11 @@ public static class StructureTrajectoryValidator
 
             var valid = failures.Count == 0;
             if (!valid && first < 0) first = i;
-            peakT = Math.Max(peakT, s.MaxTranslationM);
+            var drift = s.GoverningDrift(o.Coupling.CheckSecondOrderDrift);
+            peakT = Math.Max(peakT, drift.TranslationM);
             if (!double.IsNaN(s.MaxStressPa)) peakS = double.IsNaN(peakS) ? s.MaxStressPa : Math.Max(peakS, s.MaxStressPa);
             if (!double.IsNaN(util)) peakU = double.IsNaN(peakU) ? util : Math.Max(peakU, util);
-            samples.Add(new TrajectorySample(i, r.Status, valid, s.MaxTranslationM, s.MaxRotationRad, s.MaxStressPa, util, r.Loads,
+            samples.Add(new TrajectorySample(i, r.Status, valid, drift.TranslationM, drift.RotationRad, s.MaxStressPa, util, r.Loads,
                 r.Base, driftT, driftR, reach, free, failures)
             {
                 TotalMassKg = total, Warnings = warnings,
@@ -254,10 +255,11 @@ public static class StructureTrajectoryValidator
     {
         ArgumentNullException.ThrowIfNull(s);
         StructuralInputs.Validate(o);
+        var drift = s.GoverningDrift(o.CheckSecondOrderDrift);
         var u = double.NaN;
         void Take(double v) => u = double.IsNaN(u) ? v : Math.Max(u, v);
-        if (o.MaxTranslationM is { } t && t > 0) Take(s.MaxTranslationM / t);
-        if (o.MaxRotationRad is { } r && r > 0) Take(s.MaxRotationRad / r);
+        if (o.MaxTranslationM is { } t && t > 0) Take(drift.TranslationM / t);
+        if (o.MaxRotationRad is { } r && r > 0) Take(drift.RotationRad / r);
         if (o.MaxStressPa is { } st && st > 0 && !double.IsNaN(s.MaxStressPa)) Take(s.MaxStressPa / st);
         if (o.MaxShearPa is { } shear && shear > 0 && double.IsFinite(s.MaxShearPa)) Take(s.MaxShearPa / shear);
         return u;

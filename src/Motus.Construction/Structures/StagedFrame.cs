@@ -54,23 +54,11 @@ public sealed class StagedFrame
                 if (!seen.Add(id)) throw new ArgumentException($"stage '{stages[k].Name}': member '{id}' is already installed", nameof(stages));
                 if (k > 0 && stages[k].FitToleranceM is { } tol)
                 {
-                    var previous = states[k - 1]!;
-                    var a = model.Nodes.Single(x => x.Id == m.NodeA);
-                    var b = model.Nodes.Single(x => x.Id == m.NodeB);
-                    (double X, double Y, double Z) Offset(FrameNode node)
-                    {
-                        if (!previous.Frame.Model.Nodes.Any(x => x.Id == node.Id)) return default;
-                        var u = previous.Node(node.Id);
-                        return (u.X, u.Y, u.Z);
-                    }
-                    var ua = Offset(a);
-                    var ub = Offset(b);
-                    var length = FrameSolution.Norm(b.X - a.X, b.Y - a.Y, b.Z - a.Z);
-                    var actual = FrameSolution.Norm(b.X - a.X + ub.X - ua.X, b.Y - a.Y + ub.Y - ua.Y, b.Z - a.Z + ub.Z - ua.Z);
-                    if (Math.Abs(actual - length) > tol)
+                    var mismatch = InstallationMismatch(model, m, states[k - 1]!);
+                    if (Math.Abs(mismatch) > tol)
                     {
                         Status = FrameStatus.IncompatibleAttachment;
-                        Note = $"stage '{stages[k].Name}', member '{id}': length mismatch {actual - length:G6} m exceeds {tol:G6} m clearance";
+                        Note = $"stage '{stages[k].Name}', member '{id}': length mismatch {mismatch:G6} m exceeds {tol:G6} m clearance";
                         return;
                     }
                 }
@@ -95,6 +83,27 @@ public sealed class StagedFrame
         }
         Status = FrameStatus.Success;
         Note = "ok";
+    }
+
+    internal static double InstallationMismatch(FrameModel model, FrameMember m, FrameSolution previous)
+    {
+        var a = model.Nodes.Single(x => x.Id == m.NodeA);
+        var b = model.Nodes.Single(x => x.Id == m.NodeB);
+        double x = b.X - a.X, y = b.Y - a.Y, z = b.Z - a.Z;
+        var span = FrameSolution.Norm(x, y, z);
+        var length = m.PhysicalLengthM ?? span;
+        var arm = (span - length) / (2 * span);
+        (double X, double Y, double Z) Offset(FrameNode node, double scale)
+        {
+            if (!previous.Frame.Model.Nodes.Any(v => v.Id == node.Id)) return default;
+            var u = previous.Node(node.Id);
+            return (u.X + scale * (u.Ry * z - u.Rz * y), u.Y + scale * (u.Rz * x - u.Rx * z),
+                u.Z + scale * (u.Rx * y - u.Ry * x));
+        }
+        var ua = Offset(a, arm);
+        var ub = Offset(b, -arm);
+        return FrameSolution.Norm(x * length / span + ub.X - ua.X, y * length / span + ub.Y - ua.Y,
+            z * length / span + ub.Z - ua.Z) - length;
     }
 
     /// <summary>Prepare all stages. Invalid input throws; the first stage that is a mechanism sets <see cref="Status"/>.</summary>

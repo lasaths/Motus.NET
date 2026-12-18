@@ -243,26 +243,7 @@ public sealed class BambooTrussPlanner
     bool SegOk(double[] qa, double[] qb, double gRa, double gRb, double gLa, double gLb, int holdA, int holdB,
         string? lOn, string? rOn, double step)
     {
-        var dq = K.JointDist(qa, qb);
-        var dg = Math.Max(Math.Abs(gRb - gRa), Math.Abs(gLb - gLa));
-        var n = Math.Max(1, (int)Math.Ceiling(Math.Max(dq / step, dg / (step <= VerifyStepDeg ? Constraints.JawStepMm : Constraints.SearchJawStepMm))));
-        // One merged sample set: the pass's own grid (intermediate samples keep holdA, the end key holdB) plus, on the
-        // verifying pass, exactly the canonical samples BambooTrussScan takes on this segment
-        // (BambooTrussCollision.CanonicalCount, end key's hold), so whatever it accepts the scan accepts. Duplicates are
-        // checked once; the set is visited in bisection order so a colliding segment fails early. The verdict is the
-        // AND over the same set as before, so it is unchanged.
-        var samples = new List<(double U, int Hold)>(n + 8);
-        for (var s = 1; s <= n; s++) samples.Add((s / (double)n, s == n ? holdB : holdA));
-        if (step <= VerifyStepDeg)
-        {
-            var ns = BambooTrussCollision.CanonicalCount(dq, dg, Constraints);
-            for (var s = 1; s < ns; s++) samples.Add((s / (double)ns, holdB));
-            samples.Sort((x, y) => x.U != y.U ? x.U.CompareTo(y.U) : x.Hold.CompareTo(y.Hold));
-            var w = 0;
-            for (var i = 0; i < samples.Count; i++)
-                if (w == 0 || samples[i] != samples[w - 1]) samples[w++] = samples[i];
-            samples.RemoveRange(w, samples.Count - w);
-        }
+        var samples = SegmentSamples(qa, qb, gRa, gRb, gLa, gLb, holdA, holdB, step, Constraints);
         if (VerdictLog is null && VerifyWorkers > 1 && samples.Count >= ParallelMinSamples && Twins() is { } twins)
         {
             if (!SamplesOkParallel(samples, twins, qa, qb, gRa, gRb, gLa, gLb, holdA, holdB, lOn, rOn)) return false;
@@ -281,6 +262,32 @@ public sealed class BambooTrussPlanner
         return step > VerifyStepDeg || !Constraints.CertifiedSegments ||
             BambooSegmentCertifier.Certify(_cell, BaseName, _s.BaseWorld, qa, qb, gRa, gRb, gLa, gLb, holdA == 1 ? _s.Held : null,
                 Env(holdA), lOn, rOn, BambooTrussLayout.LengthOf(_s.ActiveId), Constraints.CertifyMaxDepth, Constraints.CertifyMaxChecks, out _);
+    }
+
+    internal static List<(double U, int Hold)> SegmentSamples(double[] qa, double[] qb,
+        double gRa, double gRb, double gLa, double gLb, int holdA, int holdB, double step, MotionConstraints constraints)
+    {
+        var dq = K.JointDist(qa, qb);
+        var dg = Math.Max(Math.Abs(gRb - gRa), Math.Abs(gLb - gLa));
+        var n = Math.Max(1, (int)Math.Ceiling(Math.Max(dq / step, dg / (step <= constraints.VerifyStepDeg ? constraints.JawStepMm : constraints.SearchJawStepMm))));
+        // One merged sample set: the pass's own grid (intermediate samples keep holdA, the end key holdB) plus, on the
+        // verifying pass, exactly the canonical samples BambooTrussScan takes on this segment
+        // (BambooTrussCollision.CanonicalCount, end key's hold), so whatever it accepts the scan accepts. Duplicates are
+        // checked once; the set is visited in bisection order so a colliding segment fails early. The verdict is the
+        // AND over the same set as before, so it is unchanged.
+        var samples = new List<(double U, int Hold)>(n + 8);
+        for (var s = 1; s <= n; s++) samples.Add((s / (double)n, s == n ? holdB : holdA));
+        if (step <= constraints.VerifyStepDeg)
+        {
+            var ns = BambooTrussCollision.CanonicalCount(dq, dg, constraints);
+            for (var s = 1; s < ns; s++) samples.Add((s / (double)ns, holdB));
+            samples.Sort((x, y) => x.U != y.U ? x.U.CompareTo(y.U) : x.Hold.CompareTo(y.Hold));
+            var w = 0;
+            for (var i = 0; i < samples.Count; i++)
+                if (w == 0 || samples[i] != samples[w - 1]) samples[w++] = samples[i];
+            samples.RemoveRange(w, samples.Count - w);
+        }
+        return samples;
     }
 
     /// <summary>Threads for the samples of one segment (1 = sequential). Verdicts and <see cref="Checks"/> are identical.</summary>
@@ -375,7 +382,7 @@ public sealed class BambooTrussPlanner
         {
             Label = $"{_cycle}:{label}",
             PayloadInRight = _s.Hold == 1 ? _s.Held : null,
-            ReleasedMember = _s.ActiveReleased is null ? null : _s.ActiveId,
+            ReleasedMember = hold == 2 && _s.ActiveReleased is not null ? _s.ActiveId : null,
             StructuralEnvironment = CaptureStructuralScene ? Env(_s.Hold).ToArray() : null,
             Q = _s.Q.ToArray(),
             GR = _s.GR,

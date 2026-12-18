@@ -175,6 +175,11 @@ public class FrameConnectionTests
         var model = new FrameModel(new[] { new FrameNode("A", 0, 0, 1), new FrameNode("B", 2, 0, 1), new FrameNode("C", 2, 0, 0) },
             new[] { new FrameMember("AB", "A", "B", Sec), new FrameMember("BC", "B", "C", Sec) },
             new[] { new FrameSupport("A"), new FrameSupport("C") }, (0, 0, -9.81));
+        var beam = PreparedFrame.Prepare(model with { Members = model.Members.Take(1).ToArray() });
+        var loaded = beam.Solve(new[] { new MemberWrench("AB", 1, 0, 0, -10) });
+        var post = model.Members[1];
+        Assert.True(StagedFrame.InstallationMismatch(model, post, loaded)
+            < StagedFrame.InstallationMismatch(model, post, beam.SelfWeight!));
         var staged = StagedFrame.Prepare(model, new[] { new AssemblyStage("beam", new[] { "AB" }),
             new AssemblyStage("post", new[] { "BC" }) { FitToleranceM = 1e-6 } });
         Assert.Equal(FrameStatus.IncompatibleAttachment, staged.Status);

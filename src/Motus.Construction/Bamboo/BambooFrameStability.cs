@@ -64,8 +64,8 @@ public static class BambooFrameStability
             if (!(OuterRadiusM > 0) || !double.IsFinite(OuterRadiusM)) throw new ArgumentOutOfRangeException(nameof(OuterRadiusM));
             if (!(WallM > 0) || !double.IsFinite(WallM)) throw new ArgumentOutOfRangeException(nameof(WallM));
             if (!(RobotMassKg >= 0) || !double.IsFinite(RobotMassKg)) throw new ArgumentOutOfRangeException(nameof(RobotMassKg));
-            if (!(MaxDeflectionM > 0)) throw new ArgumentOutOfRangeException(nameof(MaxDeflectionM));
-            if (!(MaxStressPa > 0)) throw new ArgumentOutOfRangeException(nameof(MaxStressPa));
+            StructuralInputs.Limit(MaxDeflectionM, nameof(MaxDeflectionM), true);
+            StructuralInputs.Limit(MaxStressPa, nameof(MaxStressPa), true);
             if (!(RankPerMetre >= 0) || !double.IsFinite(RankPerMetre)) throw new ArgumentOutOfRangeException(nameof(RankPerMetre));
             if (ElementsPerMember is < 1 or > 64) throw new ArgumentOutOfRangeException(nameof(ElementsPerMember));
             return this;
@@ -118,21 +118,24 @@ public static class BambooFrameStability
         var limits = new CouplingOptions { MinBucklingFactor = s.MinBucklingFactor,
             MaxShearPa = s.MaxShearPa, CheckSecondOrderDrift = s.CheckSecondOrderDrift,
             MaxTranslationM = s.CheckSecondOrderDrift ? s.MaxDeflectionM : null };
+        double Drift(FrameSolution solution) => solution.GoverningDrift(s.CheckSecondOrderDrift).TranslationM;
         var diagnostics = new List<string>();
         if (!StructureMountedRobot.CheckLimits(frame.SelfWeight!, limits, diagnostics))
-            return new Report(false, frame.SelfWeight!.MaxTranslationM, frame.SelfWeight.MaxStressPa, string.Join("; ", diagnostics));
-        var maxD = frame.SelfWeight!.MaxTranslationM;
+            return new Report(false, Drift(frame.SelfWeight!), frame.SelfWeight.MaxStressPa, string.Join("; ", diagnostics));
+        var maxD = Drift(frame.SelfWeight!);
         var maxS = frame.SelfWeight.MaxStressPa;
         if (clampedMember is not null)
         {
             var w = (s.RobotMassKg + payloadKg) * Gravity;
+            s.ClampCapacity?.Check(0, new GripLoad(clampedMember, 0, (0, -w, 0), default), diagnostics);
+            if (diagnostics.Count != 0) return new Report(false, maxD, maxS, string.Join("; ", diagnostics));
             for (var k = 0; k <= 2 * s.ElementsPerMember; k++)
             {
                 var t = k / (2.0 * s.ElementsPerMember);
                 var result = frame.Solve(new[] { new MemberWrench(clampedMember, t, 0, -w, 0) });
                 if (!StructureMountedRobot.CheckLimits(result, limits, diagnostics))
-                    return new Report(false, result.MaxTranslationM, result.MaxStressPa, string.Join("; ", diagnostics));
-                maxD = Math.Max(maxD, result.MaxTranslationM);
+                    return new Report(false, Drift(result), result.MaxStressPa, string.Join("; ", diagnostics));
+                maxD = Math.Max(maxD, Drift(result));
                 maxS = Math.Max(maxS, result.MaxStressPa);
             }
         }
@@ -145,13 +148,18 @@ public static class BambooFrameStability
 
     internal static PreparedFrame Prepare(BambooStructureGraph graph, IReadOnlyList<BambooStructureGraph.Edge> edges, Settings s)
     {
+        return PreparedFrame.Prepare(Model(graph, edges, s));
+    }
+
+    internal static FrameModel Model(BambooStructureGraph graph, IReadOnlyList<BambooStructureGraph.Edge> edges, Settings s)
+    {
         var used = edges.SelectMany(e => new[] { e.A, e.B }).ToHashSet(StringComparer.Ordinal);
         var section = FrameSection.Tube(s.YoungModulusPa, s.YoungModulusPa / (2 * (1 + Poisson)),
             s.DensityKgM3, s.OuterRadiusM, s.WallM);
-        return PreparedFrame.Prepare(new FrameModel(
+        return new FrameModel(
             graph.Nodes.Where(n => used.Contains(n.Name)).Select(n => new FrameNode(n.Name, n.X, n.Y, n.Z)).ToArray(),
-            edges.Select(e => new FrameMember(e.Id, e.A, e.B, section)).ToArray(),
+            edges.Select(e => new FrameMember(e.Id, e.A, e.B, section) { PhysicalLengthM = e.PhysicalLengthM }).ToArray(),
             graph.Anchors.Where(used.Contains).Select(id => new FrameSupport(id)).ToArray(),
-            (0, -Gravity, 0), s.ElementsPerMember));
+            (0, -Gravity, 0), s.ElementsPerMember);
     }
 }

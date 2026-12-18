@@ -92,7 +92,11 @@ public sealed record FrameEndConnection(
 /// Straight member from <paramref name="NodeA"/> to <paramref name="NodeB"/>. A null end connection is rigid.
 /// </summary>
 public sealed record FrameMember(string Id, string NodeA, string NodeB, FrameSection Section,
-    FrameEndConnection? EndA = null, FrameEndConnection? EndB = null);
+    FrameEndConnection? EndA = null, FrameEndConnection? EndB = null)
+{
+    /// <summary>Physical length between rigid massless end offsets (m). Null spans both nodes.</summary>
+    public double? PhysicalLengthM { get; init; }
+}
 
 /// <summary>
 /// Support: the <paramref name="Fixed"/> DOFs of the node are held at zero. <paramref name="Springs"/> (optional, six values
@@ -164,6 +168,7 @@ public sealed class FrameSolution
             MaxNodeTranslationM = Math.Max(MaxNodeTranslationM, Norm(u[i * 6], u[i * 6 + 1], u[i * 6 + 2]));
             MaxNodeRotationRad = Math.Max(MaxNodeRotationRad, Norm(u[i * 6 + 3], u[i * 6 + 4], u[i * 6 + 5]));
         }
+        driftCache = new(() => frame.SecondOrderDrift(this));
         fieldBounds = new(() => frame.FieldBounds(this));
         (MaxStressPa, MaxStressMember) = frame.MaxStress(this);
     }
@@ -174,6 +179,16 @@ public sealed class FrameSolution
     public double MaxNodeRotationRad { get; }
 
     readonly Lazy<(double Translation, double Rotation)> fieldBounds;
+    readonly Lazy<(double TranslationM, double RotationRad)?> driftCache;
+    internal (double TranslationM, double RotationRad)? SecondOrder => driftCache.Value;
+    internal (double TranslationM, double RotationRad) GoverningDrift(bool enabled)
+    {
+        if (!enabled) return (MaxTranslationM, MaxRotationRad);
+        return SecondOrder is { } d
+            ? (Math.Max(d.TranslationM, MaxTranslationM), Math.Max(d.RotationRad, MaxRotationRad))
+            : (double.PositiveInfinity, double.PositiveInfinity);
+    }
+
     /// <summary>Upper bound on translation (m) over nodes and member interiors.</summary>
     public double MaxTranslationM => fieldBounds.Value.Translation;
     /// <summary>Upper bound on rotation (rad) over nodes and member interiors.</summary>
@@ -224,6 +239,7 @@ public sealed partial class PreparedFrame
     sealed class Elem
     {
         public int A, B, Member;
+        public (double X, double Y, double Z) Start, End;
         public double L, EA, EIy, EIz, GJ;
         public FrameSection Section = null!;
         public double[,] T = null!;      // 12×12 rotation, global → local
@@ -275,11 +291,23 @@ public sealed partial class PreparedFrame
             m.EndA?.Validate(m.Id);
             m.EndB?.Validate(m.Id);
             int a = NodeIndex(m.NodeA), b = NodeIndex(m.NodeB);
+            var span = FrameSolution.Norm(pos[b].X - pos[a].X, pos[b].Y - pos[a].Y, pos[b].Z - pos[a].Z);
+            StructuralInputs.Limit(m.PhysicalLengthM, nameof(m.PhysicalLengthM), true);
+            var length = m.PhysicalLengthM ?? span;
+            if (!(span > 1e-9) || length > span + 1e-9)
+                throw new ArgumentException($"member '{m.Id}': invalid span or physical length exceeds node spacing");
+            var arm = Math.Max(0, (span - length) / 2);
+            (double X, double Y, double Z) Point(int k)
+            {
+                if (arm == 0 && k == 0) return pos[a];
+                if (arm == 0 && k == ne) return pos[b];
+                var t = arm == 0 ? (double)k / ne : (arm + length * k / ne) / span;
+                return (pos[a].X + t * (pos[b].X - pos[a].X), pos[a].Y + t * (pos[b].Y - pos[a].Y), pos[a].Z + t * (pos[b].Z - pos[a].Z));
+            }
             var chain = new List<int> { a };
             for (var k = 1; k < ne; k++)
             {
-                var t = (double)k / ne;
-                pos.Add((pos[a].X + t * (pos[b].X - pos[a].X), pos[a].Y + t * (pos[b].Y - pos[a].Y), pos[a].Z + t * (pos[b].Z - pos[a].Z)));
+                pos.Add(Point(k));
                 chain.Add(pos.Count - 1);
                 keys.Add($"{m.Id}#{k}");
             }
@@ -287,8 +315,16 @@ public sealed partial class PreparedFrame
             var s = m.Section;
             for (var k = 0; k < ne; k++)
             {
-                var (kl, T, L) = FrameKernel.Element(pos[chain[k]], pos[chain[k + 1]], s.EA, s.EIy, s.EIz, s.GJ);
-                var e = new Elem { A = chain[k], B = chain[k + 1], Member = mi, L = L, EA = s.EA, EIy = s.EIy, EIz = s.EIz, GJ = s.GJ, Section = s, T = T, Kl = kl };
+                var (kl, T, L) = FrameKernel.Element(Point(k), Point(k + 1), s.EA, s.EIy, s.EIz, s.GJ);
+                // Local displacement of a rigid end offset is u + rotation cross (offset,0,0).
+                // T-transpose transfers the corresponding force and moment back to the joint.
+                if (arm > 0)
+                    for (var j = 0; j < 3; j++)
+                    {
+                        if (k == 0) { T[1, 3+j] += arm * T[5, 3+j]; T[2, 3+j] -= arm * T[4, 3+j]; }
+                        if (k == ne - 1) { T[7, 9+j] -= arm * T[11, 9+j]; T[8, 9+j] += arm * T[10, 9+j]; }
+                    }
+                var e = new Elem { Start = Point(k), End = Point(k+1), A = chain[k], B = chain[k + 1], Member = mi, L = L, EA = s.EA, EIy = s.EIy, EIz = s.EIz, GJ = s.GJ, Section = s, T = T, Kl = kl };
                 Condense(e, k == 0 ? m.EndA : null, k == ne - 1 ? m.EndB : null, m.Id);
                 e.Kg = FrameKernel.Multiply(FrameKernel.Transpose(T), FrameKernel.Multiply(e.Kc, T));
                 if (s.MassPerMetre > 0)
@@ -448,6 +484,7 @@ public sealed partial class PreparedFrame
                 Array.Copy(u, start.A * 6, joint, 0, 6);
                 Array.Copy(u, end.B * 6, joint, 6, 6);
                 var local = FrameKernel.MultiplyVec(start.T, joint);
+                Array.Copy(FrameKernel.MultiplyVec(end.T, joint), 6, local, 6, 6);
                 for (var k = 1; k < ne; k++)
                 {
                     var (shape, slope) = Shape((double)k / ne, start.L * ne);
@@ -493,7 +530,7 @@ public sealed partial class PreparedFrame
         var l = LocalField(solution, ei, xi);
         var dg = RotateBack(e.T, l[0], l[1], l[2]);
         var rg = RotateBack(e.T, l[3], l[4], l[5]);
-        var p = pos[e.A]; var q = pos[e.B];
+        var p = e.Start; var q = e.End;
         double ox = p.X + xi * (q.X - p.X), oy = p.Y + xi * (q.Y - p.Y), oz = p.Z + xi * (q.Z - p.Z);
         var reference = new double[16];
         for (var r = 0; r < 3; r++) for (var c = 0; c < 3; c++) reference[r * 4 + c] = e.T[c, r];
