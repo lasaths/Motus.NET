@@ -19,7 +19,8 @@ dotnet test tests/Motus.Core.Tests/Motus.Core.Tests.csproj -c Release --filter "
 The optional tip prop restrains global Y translation alone.
 All cases include self-weight.
 Each case checks both matrix storage modes against midpoint translation, end rotation, support shear and root moment.
-The assertions compare nine decimal places for metres and radians, six for N and N·m.
+Absolute error limits are 10⁻¹⁰ m or rad and 10⁻⁷ N or N·m.
+Direct error comparisons avoid decimal rounding boundaries.
 The first case gives a 79.318755 N vertical reaction, equal to 8.0855 kg/m times 1 m times 9.81 m/s².
 
 [Domain tests](../../tests/Motus.Core.Tests/StructuralDomainTests.cs) exercise conditioning, sparse buckling, parallel right-hand sides, staged robot loading, deterministic selection, unavailable checks, SI conversions and SVG parsing.

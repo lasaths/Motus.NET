@@ -44,10 +44,10 @@ public class StructuralReferenceTests
             var frame = PreparedFrame.Prepare(model with { Storage = storage });
             var solution = frame.Solve(new[] { new MemberWrench("AB", .5, 0, -load, 0) });
             var mid = frame.EvaluateMember(solution, "AB", .5);
-            Assert.Equal(displacement, mid.Displacement.Y, 9);
-            Assert.Equal(slope, solution.Node("B").Rz, 9);
-            Assert.Equal(reaction, solution.Reactions["A"][1], 6);
-            Assert.Equal(moment, solution.Reactions["A"][5], 6);
+            Assert.InRange(Math.Abs(mid.Displacement.Y - displacement), 0, 1e-10);
+            Assert.InRange(Math.Abs(solution.Node("B").Rz - slope), 0, 1e-10);
+            Assert.InRange(Math.Abs(solution.Reactions["A"][1] - reaction), 0, 1e-7);
+            Assert.InRange(Math.Abs(solution.Reactions["A"][5] - moment), 0, 1e-7);
         }
     }
 }
