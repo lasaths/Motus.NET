@@ -51,7 +51,7 @@ public static partial class BambooBuildSearch
     }
 
     static string? RobotLoadFailure(BambooStructureGraph graph, List<string> placed, string? id, BambooTrussPlanner p,
-        int firstKey, BambooFrameStability.Settings s)
+        int firstKey, BambooFrameStability.Settings s, Peaks? peaks)
     {
         var payload = id is null ? 0 : s.MassPerMetre * BambooTrussLayout.LengthOf(id);
         var installed = id is null ? placed : placed.Append(id).ToList();
@@ -69,6 +69,8 @@ public static partial class BambooBuildSearch
         if (after is not null && !StructureMountedRobot.CheckLimits(after.SelfWeight!, limits, diagnostics))
             return string.Join("; ", diagnostics);
 
+        peaks?.Observe(before?.SelfWeight);
+        peaks?.Observe(after?.SelfWeight);
         var active = before;
         string? parked = null;
         var installedFinal = id is null;
@@ -93,6 +95,7 @@ public static partial class BambooBuildSearch
                     parked = release;
                     active = ParkedFrame(graph, placed, def, s);
                     if (active.Status != FrameStatus.Success) return active.Note;
+                    peaks?.Observe(active.SelfWeight);
                     if (!StructureMountedRobot.CheckLimits(active.SelfWeight!, limits, diagnostics))
                         return $"relay {release}: {string.Join("; ", diagnostics)}";
                 }
@@ -140,6 +143,7 @@ public static partial class BambooBuildSearch
                 {
                     var result = StructureMountedRobot.Evaluate(frame!, body, masses, Array.Empty<double>(), mount, limits);
                     if (!result.WithinLimits) return $"{key.Label} on {on}: {string.Join("; ", result.Diagnostics)}";
+                    peaks?.Observe(result.Solution);
                     pose = result.RobotBase!;
                     solution = result.Solution!;
                 }

@@ -48,6 +48,93 @@ Supplying tasks bypasses that search.
 `plan.CollisionFree` reports the replay verdict.
 For a separate report on a specific joint path, use [StructureTrajectoryValidator](../src/Motus.Construction/Structures/StructureTrajectoryValidator.cs).
 
+## Multi-objective assembly optimisation
+
+Set `Search.Optimisation` to compare feasible installation orders, support transfers and robot paths.
+The default search terminates at the first successful build.
+The [optimiser](../src/Motus.Construction/Bamboo/BambooBuildSearch.Optimisation.cs) minimises a dimensionless weighted mean over the complete replay-verified candidates it evaluates.
+
+$$
+J(\pi,q)=
+\frac{w_T T/T_0+w_U U+w_D D/D_{\mathrm{lim}}+w_E E/E_0}
+{w_T+w_U+w_D+w_E}.
+$$
+
+Here $\pi$ denotes the ordered placements and transfers, and $q$ denotes the associated joint path.
+All weights are finite and nonnegative, with at least one positive weight.
+A zero weight removes a preference while preserving the associated hard feasibility checks.
+
+| Term | Definition |
+| --- | --- |
+| $T$ | Estimated execution time in seconds, summed over successive motion keys |
+| $U$ | Maximum normal stress divided by its allowable value, or the larger of that ratio and the shear ratio when a positive shear limit is specified |
+| $D$ | Maximum translation over the staged permanent states, temporary supports and sampled robot loads, including amplified drift when enabled |
+| $E$ | Estimated drive energy in joules, summed over the same segments |
+
+Use the `request` from the configuration example with a measured rate and drive model.
+The following values illustrate the interface.
+
+```csharp
+var search = request.Search! with
+{
+    MaxConfirmations = 100,
+    MaxRejected = 40,
+    Optimisation = new BambooBuildSearch.Objective
+    {
+        MaxPlans = 8, MotionTrials = 2,
+        TimeWeight = 1, UtilisationWeight = 2,
+        DeflectionWeight = 2, EnergyWeight = 1,
+        ReferenceSeconds = 120, ReferenceJoules = 1200,
+        JointDegPerSecond = 60, JawMmPerSecond = 40, SwapSeconds = 0.6,
+        IdleWatts = 5, EquivalentTorqueNm = 1, JawForceN = 10
+    }
+};
+var result = AssemblyPlanner.Plan(request with { Search = search });
+if (result.Optimisation is { } report)
+{
+    Console.WriteLine($"{report.Evaluated.Count} feasible plans, {report.StopReason}");
+    Console.WriteLine($"First score {report.Evaluated[0].Score:G6}, selected {report.Best.Score:G6}");
+    Console.WriteLine(report.Best.Cost);
+}
+else Console.WriteLine(result.Verdict);
+```
+
+### Time and energy estimates
+
+For a segment, joint and jaw actuators move concurrently at specified rate limits.
+Duration is the largest absolute joint or jaw increment divided by its corresponding rate, plus a dwell on a change of supporting jaw.
+The calculation uses joint angles in degrees and jaw openings in millimetres.
+It is independent of normalised playback timestamps and CPU time.
+
+$$
+E_i=P_{\mathrm{idle}}\Delta t_i+
+\tau_{\mathrm{eq}}\sum_j|\Delta q_{ij}|+
+F_{\mathrm{jaw}}(|\Delta g_L|+|\Delta g_R|).
+$$
+
+The energy calculation converts joint travel to radians and jaw travel to metres.
+The equivalent torque and jaw force represent constant effective resistance.
+The model excludes acceleration, posture-dependent torque, regenerative braking and load-dependent efficiency.
+Calibrate these coefficients against measured cycles before interpreting the estimate as electrical consumption.
+
+### Search limits and reproducibility
+
+Depth-first branch and bound retains a checkpoint of the lowest-scoring complete build.
+Time and work accumulate by addition, while stress utilisation and displacement accumulate by maxima.
+Each prefix score is therefore a lower bound for all its continuations.
+A prefix with a score at least as large as the incumbent cannot improve the selection.
+Equal scores retain the first verified plan.
+
+The search uses full motion confirmations, bypassing staged retries, transit caching and failure or dead-end memory.
+After the first pass through sibling candidates, moves that consumed random samples can be retried from deterministic offsets in the planner's random stream.
+`MotionTrials` includes the initial attempt.
+These trials explore discrete path alternatives without continuously optimising every joint coordinate.
+Each complete path undergoes collision and tracking replay before selection.
+`MaxPlans` counts successful replays, while `MaxConfirmations` and `MaxRejected` bound the search effort.
+The lowest observed score has no global optimality guarantee.
+Inspect `Evaluated`, `Pruned`, `ReplayFailures` and `StopReason` to assess coverage.
+One feasible plan establishes a baseline without demonstrating an improvement.
+
 ## Construction sequence and load transfer
 
 1. **Screen the next member.** The search checks that each connected part reaches an anchor, solves the proposed partial frame under self-weight and rejects mechanisms or limit violations. The ranking penalty is `RankPerMetre` times the maximum displacement in metres. This first check reconstructs the active frame to compare candidates quickly.

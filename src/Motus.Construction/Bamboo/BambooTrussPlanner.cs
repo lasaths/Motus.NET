@@ -102,6 +102,12 @@ public sealed class BambooTrussPlanner
     readonly BambooIcdCell _cell;
     internal BambooIcdCell StructuralCell => _cell;
     internal bool CaptureStructuralScene { get; init; }
+    internal int RandomCalls => _rng.Count;
+    internal void AdvanceMotionTrial(int trial)
+    {
+        for (var i = 0; i < trial; i++) _rng.NextDouble();
+    }
+
     readonly ReplayRandom _rng = new(11);
 
     /// <summary>

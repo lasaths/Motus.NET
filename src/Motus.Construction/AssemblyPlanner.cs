@@ -63,7 +63,10 @@ public sealed record AssemblyPlan(
     IReadOnlyList<BambooIcdMotion.MotionKey> Keys,
     IReadOnlyList<BambooTrussLayout.MemberDef> Members,
     bool CollisionFree,
-    string Verdict);
+    string Verdict)
+{
+    public BambooBuildSearch.OptimisationReport? Optimisation { get; init; }
+}
 
 /// <summary>
 /// Public entry point (e.g. for Motus.Grasshopper): plan the robotic assembly of a structure and replay-check it.
@@ -125,6 +128,9 @@ public static class AssemblyPlanner
                 else cell = oldCell ?? BambooTrussMotion.CurrentCell;
                 // Bind for this call, configured for this site (ground pads, start clamp).
                 if (cell is not null) BambooTrussMotion.UseCell(cell);
+                if (request.Search?.Optimisation is not null && (request.Tasks is not null || cell is null))
+                    throw new ArgumentException("Optimisation requires a robot cell and an unspecified task order.", nameof(request));
+                BambooBuildSearch.OptimisationReport? optimisation = null;
                 var tasks = request.Tasks;
                 BambooTrussMotion.TrussBuild? verified = null;
                 var searchError = "";
@@ -135,6 +141,7 @@ public static class AssemblyPlanner
                     {
                         tasks = r.Tasks;
                         verified = r.VerifiedBuild;
+                        optimisation = r.Optimisation;
                         if (request.Search.Stability is not null && verified is null)
                             searchError = "structural search returned no verified trajectory";
                     }
@@ -159,7 +166,7 @@ public static class AssemblyPlanner
                         : scan.TrackMiss is { } m ? "tracking miss: " + m
                         : "collision-free";
                 }
-                return new AssemblyPlan(build, BambooTaskModel.ToCore(build.Tasks), build.Keys, members, clean, verdict);
+                return new AssemblyPlan(build, BambooTaskModel.ToCore(build.Tasks), build.Keys, members, clean, verdict) { Optimisation = optimisation };
             }
             finally
             {
