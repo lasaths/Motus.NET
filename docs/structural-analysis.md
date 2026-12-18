@@ -8,6 +8,8 @@ A candidate must satisfy the enabled criteria at each sampled configuration.
 The governing configuration can occur during transfer, before the next member provides restraint.
 The analysis is experimental and provides no certification of physical capacity or continuous motion clearance.
 
+For steel sections, member roll, sparse analysis and design selection see the [structural engineering API](structures/README.md).
+
 ## Analysis configuration
 
 Set `Search.Stability` on an `AssemblyPlanRequest`, supply a robot model and leave `Tasks` null so the planner searches for a sequence.

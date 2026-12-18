@@ -35,3 +35,9 @@ Motus.NET keeps method provenance close to API contracts. Units are explicit at 
 - Serial tip-path and full group planning are distinct contracts: tip FK/IK is for TCP goals; `GroupMap` is for full-driver subsets (including branched grippers/tools) and must be keyed by `RobotModel.JointNames`.
 - Parallel Stewart planning is a sibling stack, not a serial tip chain. Its `JointState` values are leg lengths in meters; sampling `StepRadians` / `MaxJointStepRadians` names are historical generic step knobs.
 - Legged Walk owns rich gait UI (Path/Terrain/Speed/Step/Lift). Motus Plan synthesizes via `LeggedGait.PlanBodyPath` when a body-path polyline is supplied; `ValidateForPlan` remains the adapter-only SSM/collision gate (Plan hard-fails SSM; Walk may soft-warn).
+
+## Experimental structural design studies
+
+The [structural engineering API](structures/README.md) applies member-axis rotation, dense or sparse Cholesky, Bernstein chord bounds and deterministic minimum-mass enumeration.
+[ADR 0005](adr/0005-structural-design-boundaries.md) records the boundaries.
+See [catalogue provenance](structures/catalogue.md) and the [independent numerical reference](structures/validation.md).

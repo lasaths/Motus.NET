@@ -21,6 +21,7 @@ internal static class StructuralInputs
         Iterations(o.MaxIterations, nameof(o.MaxIterations));
         Limit(o.TranslationTolM, nameof(o.TranslationTolM), true);
         Limit(o.RotationTolRad, nameof(o.RotationTolRad), true);
+        Limit(o.SpanDivisor, nameof(o.SpanDivisor), true);
         Limit(o.MaxTranslationM, nameof(o.MaxTranslationM));
         Limit(o.MaxRotationRad, nameof(o.MaxRotationRad));
         Limit(o.MaxShearPa, nameof(o.MaxShearPa));

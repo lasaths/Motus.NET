@@ -61,7 +61,7 @@ public static partial class BambooBuildSearch
         if (staged is not null && staged.Status != FrameStatus.Success) return staged.Note;
         var after = staged?.Stage(installed.Count - 1);
         var before = placed.Count == 0 ? null : id is null ? after : staged!.Stage(placed.Count - 1);
-        var limits = new CouplingOptions { MaxStressPa = s.MaxStressPa, MaxTranslationM = s.MaxDeflectionM,
+        var limits = new CouplingOptions { SpanDivisor = s.SpanDivisor, MaxStressPa = s.MaxStressPa, MaxTranslationM = s.MaxDeflectionM,
             MinBucklingFactor = s.MinBucklingFactor, MaxShearPa = s.MaxShearPa, CheckSecondOrderDrift = s.CheckSecondOrderDrift };
         var body = new TreeForwardKinematics(new KinematicTree("body", new[] { new KinematicLink("body") },
             Array.Empty<KinematicJoint>(), 0, Array.Empty<int>()));

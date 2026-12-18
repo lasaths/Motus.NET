@@ -258,6 +258,9 @@ public static class StructureTrajectoryValidator
         var drift = s.GoverningDrift(o.CheckSecondOrderDrift);
         var u = double.NaN;
         void Take(double v) => u = double.IsNaN(u) ? v : Math.Max(u, v);
+        if (o.SpanDivisor is double divisor)
+            foreach (var member in s.Frame.Model.Members)
+                Take(FrameVerification.MemberDeflection(s, member.Id, divisor).Utilisation ?? double.PositiveInfinity);
         if (o.MaxTranslationM is { } t && t > 0) Take(drift.TranslationM / t);
         if (o.MaxRotationRad is { } r && r > 0) Take(drift.RotationRad / r);
         if (o.MaxStressPa is { } st && st > 0 && !double.IsNaN(s.MaxStressPa)) Take(s.MaxStressPa / st);

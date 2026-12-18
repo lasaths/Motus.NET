@@ -16,7 +16,7 @@ namespace Motus.Construction;
 public static class BambooFrameStability
 {
     const double Gravity = 9.81;
-    const double Poisson = 0.3;
+
 
     public sealed record Settings
     {
@@ -33,6 +33,8 @@ public static class BambooFrameStability
         /// <summary>Measured centre of mass in the clamped gripper frame (m), excluding payload.
         /// Null distributes robot mass uniformly along the six segments.</summary>
         public Func<BambooIcdMotion.MotionKey, (double X, double Y, double Z)>? RobotComInBase { get; init; }
+        public MatrixStorage Storage { get; init; }
+        public double? SpanDivisor { get; init; }
         public double? FitToleranceM { get; init; }
         /// <summary>Also screen confirmed poses against deformed member capsules and the captured static environment.</summary>
         public bool CheckDeformedCollisions { get; init; }
@@ -57,6 +59,8 @@ public static class BambooFrameStability
                 StructuralInputs.Limit(capacity.MaxMomentNm, nameof(capacity.MaxMomentNm));
             }
             StructuralInputs.Limit(MaxShearPa, nameof(MaxShearPa));
+            if (!Enum.IsDefined(Storage)) throw new ArgumentOutOfRangeException(nameof(Storage));
+            StructuralInputs.Limit(SpanDivisor, nameof(SpanDivisor), true);
             StructuralInputs.Limit(FitToleranceM, nameof(FitToleranceM));
             StructuralInputs.Limit(MinBucklingFactor, nameof(MinBucklingFactor), true);
             if (!(YoungModulusPa > 0) || !double.IsFinite(YoungModulusPa)) throw new ArgumentOutOfRangeException(nameof(YoungModulusPa));
@@ -115,7 +119,7 @@ public static class BambooFrameStability
         var frame = Prepare(graph, edges, s);
         if (frame.Status != FrameStatus.Success)
             return new Report(false, double.PositiveInfinity, double.PositiveInfinity, frame.Note);
-        var limits = new CouplingOptions { MinBucklingFactor = s.MinBucklingFactor,
+        var limits = new CouplingOptions { SpanDivisor = s.SpanDivisor, MinBucklingFactor = s.MinBucklingFactor,
             MaxShearPa = s.MaxShearPa, CheckSecondOrderDrift = s.CheckSecondOrderDrift,
             MaxTranslationM = s.CheckSecondOrderDrift ? s.MaxDeflectionM : null };
         double Drift(FrameSolution solution) => solution.GoverningDrift(s.CheckSecondOrderDrift).TranslationM;
@@ -154,12 +158,12 @@ public static class BambooFrameStability
     internal static FrameModel Model(BambooStructureGraph graph, IReadOnlyList<BambooStructureGraph.Edge> edges, Settings s)
     {
         var used = edges.SelectMany(e => new[] { e.A, e.B }).ToHashSet(StringComparer.Ordinal);
-        var section = FrameSection.Tube(s.YoungModulusPa, s.YoungModulusPa / (2 * (1 + Poisson)),
-            s.DensityKgM3, s.OuterRadiusM, s.WallM);
+        var section = SectionProfile.Tube(s.OuterRadiusM, Math.Min(s.WallM, s.OuterRadiusM))
+            .WithMaterial(ElasticMaterial.Bamboo(s.YoungModulusPa, s.DensityKgM3));
         return new FrameModel(
             graph.Nodes.Where(n => used.Contains(n.Name)).Select(n => new FrameNode(n.Name, n.X, n.Y, n.Z)).ToArray(),
             edges.Select(e => new FrameMember(e.Id, e.A, e.B, section) { PhysicalLengthM = e.PhysicalLengthM }).ToArray(),
             graph.Anchors.Where(used.Contains).Select(id => new FrameSupport(id)).ToArray(),
-            (0, -Gravity, 0), s.ElementsPerMember);
+            (0, -Gravity, 0), s.ElementsPerMember) { Storage = s.Storage };
     }
 }

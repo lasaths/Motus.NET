@@ -113,6 +113,8 @@ Pass your own `Structure`, `Site`, `Obstacles` or `RobotUrdfXml` on `AssemblyPla
 
 **[Structural analysis](docs/structural-analysis.md)** is optional during live build search. A 3D beam model estimates how the partially built structure bends under its own weight, the robot and the carried member. The guide explains how to enable the checks, which loads they include and what a passing result means. `plan.CollisionFree` reports the collision replay only.
 
+**[Structural engineering API](docs/structures/README.md)** compares rolled steel sections, verifies global and span-relative displacements, and exports deformation plots. See the [validation cases](docs/structures/validation.md) and [limitations](docs/structures/limitations.md).
+
 **[Multi-objective assembly optimisation](docs/structural-analysis.md#multi-objective-assembly-optimisation)** compares replay-verified sequences and robot paths by estimated duration, peak stress utilisation, maximum displacement and estimated drive energy. Set `Search.Optimisation` alongside `Search.Stability` to enable it. The report includes the first feasible score, the selected cost and the search limits reached.
 
 ## Experimental surface

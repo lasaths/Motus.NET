@@ -40,6 +40,8 @@ public sealed record CouplingOptions
     public double? MaxTranslationM { get; init; }
     /// <summary>Optional limit on the largest structure rotation (rad); null = no check.</summary>
     public double? MaxRotationRad { get; init; }
+    /// <summary>Limit first-order physical member chord deviation to span divided by this value.</summary>
+    public double? SpanDivisor { get; init; }
     /// <summary>
     /// Optional limit on the stress indicator |N|/A + |My|/Wy + |Mz|/Wz (Pa); null = no check. Requires A, Wy and Wz for every member. Tubes use resultant bending.
     /// </summary>
@@ -163,6 +165,14 @@ public static partial class StructureMountedRobot
     internal static bool CheckLimits(FrameSolution solution, CouplingOptions o, List<string> diagnostics)
     {
         var ok = true;
+        if (o.SpanDivisor is double divisor)
+            foreach (var member in solution.Frame.Model.Members)
+            {
+                var check = FrameVerification.MemberDeflection(solution, member.Id, divisor);
+                if (check.Status == CheckStatus.Passed) continue;
+                diagnostics.Add($"{member.Id}: chord deviation {check.Demand:G6} m, limit {check.Limit:G6} m ({check.Status})");
+                ok = false;
+            }
         if (o.MaxTranslationM is { } maxT && solution.MaxTranslationM > maxT)
         {
             ok = false;

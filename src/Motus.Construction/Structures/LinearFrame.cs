@@ -96,6 +96,8 @@ public sealed record FrameMember(string Id, string NodeA, string NodeB, FrameSec
 {
     /// <summary>Physical length between rigid massless end offsets (m). Null spans both nodes.</summary>
     public double? PhysicalLengthM { get; init; }
+    /// <summary>Right-hand rotation of both transverse principal axes about local +x, radians.</summary>
+    public double RollRad { get; init; }
 }
 
 /// <summary>
@@ -113,7 +115,10 @@ public sealed record FrameModel(
     IReadOnlyList<FrameMember> Members,
     IReadOnlyList<FrameSupport> Supports,
     (double X, double Y, double Z) Gravity,
-    int ElementsPerMember = 8);
+    int ElementsPerMember = 8)
+{
+    public MatrixStorage Storage { get; init; }
+}
 
 /// <summary>
 /// Point force (N) and moment (N·m) in global axes on a member at parameter <paramref name="T"/> (0 = NodeA, 1 = NodeB),
@@ -258,7 +263,7 @@ public sealed partial class PreparedFrame
     readonly List<Elem> elements = new();
     readonly int[] map;
     readonly int freeCount;
-    readonly double[,]? factor;
+    readonly StiffnessFactor? factor;
     readonly double[] springs;
     readonly bool[] reportDof;
     readonly int ne;
@@ -315,7 +320,7 @@ public sealed partial class PreparedFrame
             var s = m.Section;
             for (var k = 0; k < ne; k++)
             {
-                var (kl, T, L) = FrameKernel.Element(Point(k), Point(k + 1), s.EA, s.EIy, s.EIz, s.GJ);
+                var (kl, T, L) = FrameKernel.Element(Point(k), Point(k + 1), s.EA, s.EIy, s.EIz, s.GJ, m.RollRad);
                 // Local displacement of a rigid end offset is u + rotation cross (offset,0,0).
                 // T-transpose transfers the corresponding force and moment back to the joint.
                 if (arm > 0)
@@ -361,7 +366,7 @@ public sealed partial class PreparedFrame
         map = new int[n6];
         for (var d = 0; d < n6; d++) map[d] = fixedDof[d] ? -1 : freeCount++;
 
-        var K = new double[freeCount, freeCount];
+        var K = new StiffnessFactor(freeCount, model.Storage);
         foreach (var e in elements)
             for (var r = 0; r < 12; r++)
             {
@@ -370,12 +375,12 @@ public sealed partial class PreparedFrame
                 for (var c = 0; c < 12; c++)
                 {
                     var gc = map[(c < 6 ? e.A : e.B) * 6 + c % 6];
-                    if (gc >= 0) K[gr, gc] += e.Kg[r, c];
+                    if (gc >= 0) K.Add(gr, gc, e.Kg[r, c]);
                 }
             }
-        for (var d = 0; d < n6; d++) if (map[d] >= 0) K[map[d], map[d]] += springs[d];
+        for (var d = 0; d < n6; d++) if (map[d] >= 0) K.Add(map[d], map[d], springs[d]);
         // Pivot check against each DOF's own diagonal term, so translation and rotation units do not mix.
-        var bad = FrameKernel.Cholesky(K, (_, diag) => 1e-10 * Math.Abs(diag), out var minRatio);
+        var bad = K.Factorise(out var minRatio);
         MinPivotRatio = minRatio;
         if (bad >= 0)
         {
@@ -748,7 +753,7 @@ public sealed partial class PreparedFrame
         }
         var ff = new double[freeCount];
         for (var d = 0; d < n6; d++) if (map[d] >= 0) ff[map[d]] = f[d];
-        var uf = FrameKernel.Solve(factor, ff);
+        var uf = factor.Solve(ff);
         var u = new double[n6];
         for (var d = 0; d < n6; d++) if (map[d] >= 0) u[d] = uf[map[d]];
 
