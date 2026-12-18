@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-18
+
+Structural planning remains experimental and opt-in. The checks support planning and preview only. They do not certify code compliance, hardware capacity or continuous collision clearance.
+
+### Added
+
+- Compare replay-verified bamboo assembly plans by estimated duration, stress utilisation, displacement and estimated energy. The default search still stops at the first successful plan.
+- Select a minimum-mass feasible design from supplied material, section and orientation choices. Includes initial IPE 100, HE 100 A and HE 100 B data, member roll, global and chord-relative displacement limits, and SVG deformation plots.
+- Add optional sparse static factorisation and parallel load cases and design studies. Compare both storage modes against 24 independent planar finite-element cases.
+- Document the [analysis methods](https://github.com/lasaths/Motus.NET/blob/v2.6.0/docs/structural-analysis.md), [engineering API](https://github.com/lasaths/Motus.NET/blob/v2.6.0/docs/structures/README.md) and [limitations](https://github.com/lasaths/Motus.NET/blob/v2.6.0/docs/structures/limitations.md).
+
+### Fixed
+
+- Account for physical cane lengths, temporary supports, carried loads, clamp reactions and installation mismatch during structural confirmation. Replay the verified path.
+- Improve mixed-load buckling checks, amplified drift reporting, multi-grip compatibility and force transfer at displaced attachments.
+
 ### Performance
 
 - `StructureMountedRobot.EvaluateGrips` caches the grip compliance (6n unit solves for n grips) for each stiffness factor and grip set. Repeated queries with the same grips, for example along a path or in a planner, now solve it once. Stage views of a `StagedFrame` share the cache. Results do not change. (ADR 0004, open item)
