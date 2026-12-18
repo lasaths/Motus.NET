@@ -1,15 +1,14 @@
 # Structural analysis in the assembly planner
 
-A finished truss can be stiff even when the first few members form a flexible cantilever.
-Motus checks the structure available **at the current stage**.
-Moving the robot or picking up a member can change the governing load before another connection is made.
+Motus evaluates the quasi-static response of a partially assembled three-dimensional frame under member self-weight, robot gravity and payload gravity.
+The independent variables are the installation sequence, active supports, robot configuration and attachment locations.
+The analysis combines staged linear elasticity, iterative robot–structure equilibrium and optional linearised stability checks.
 
-These experimental checks are optional.
-They estimate quasi-static behaviour for planning.
-A successful search means the model passed the enabled checks at the sampled states.
-It does not certify the physical structure or the complete motion between samples.
+A candidate must satisfy the enabled criteria at each sampled configuration.
+The governing configuration can occur during transfer, before the next member provides restraint.
+The analysis is experimental and provides no certification of physical capacity or continuous motion clearance.
 
-## Enable the check
+## Analysis configuration
 
 Set `Search.Stability` on an `AssemblyPlanRequest`, supply a robot model and leave `Tasks` null so the planner searches for a sequence.
 The values below illustrate the API.
@@ -44,12 +43,12 @@ Console.WriteLine(plan.Verdict);
 ```
 
 [AssemblyPlanner](../src/Motus.Construction/AssemblyPlanner.cs) runs the search when the request has search options, no supplied task list and a loaded robot cell.
-It then builds and replays the chosen tasks.
+When structural confirmation succeeds, the planner passes the verified motion keys directly to replay.
 Supplying tasks bypasses that search.
 `plan.CollisionFree` reports the replay verdict.
 For a separate report on a specific joint path, use [StructureTrajectoryValidator](../src/Motus.Construction/Structures/StructureTrajectoryValidator.cs).
 
-## How a candidate is evaluated
+## Construction sequence and load transfer
 
 1. **Screen the next member.** The search checks that each connected part reaches an anchor, solves the proposed partial frame under self-weight and rejects mechanisms or limit violations. The ranking penalty is `RankPerMetre` times the maximum displacement in metres. This first check reconstructs the active frame to compare candidates quickly.
 2. **Recover construction history.** Confirmation rebuilds the accepted order with [StagedFrame](../src/Motus.Construction/Structures/StagedFrame.cs). Each stage retains the earlier deformation and internal forces, then applies the new members' weight to the enlarged frame. A later brace helps carry subsequent loads without undoing earlier sag. In contrast, `StagingMode.Reconstruct` applies all active weight to the current frame at once.
@@ -68,6 +67,32 @@ Two equal rigid, massless offsets bridge the gaps to the node centres.
 Each offset transfers force and moment and moves with the joint rotation.
 For example, a 240 mm cane between nodes 300 mm apart has two 30 mm offsets.
 Only the 240 mm cane contributes weight and flexible beam length.
+
+### Incremental activation and installation compatibility
+
+At stage $k$, let $K_k$ denote the restrained stiffness of all active members.
+Let $P_k$ map the previous displacement field onto the enlarged mesh and let $\Delta f_{g,k}$ contain only the gravity loads of newly activated members.
+The accumulated permanent state follows
+
+$
+K_k\Delta u_k=\Delta f_{g,k},\qquad
+u_k=P_k u_{k-1}+\Delta u_k.
+$
+
+Previously active elements retain their internal forces and receive the incremental elastic response.
+New elements start with zero internal force in their installation configuration.
+The robot load is evaluated separately at each configuration, so successive samples do not accumulate robot weight.
+
+Let $\mathbf x_A,\mathbf x_B$ denote the nominal physical cane endpoints and $\mathbf d_A,\mathbf d_B$ their displacements including connector rotation.
+The signed installation mismatch immediately before release is
+
+$
+\Delta L=\|(\mathbf x_B+\mathbf d_B)-(\mathbf x_A+\mathbf d_A)\|-L.
+$
+
+Positive mismatch indicates that the available span exceeds the cane length $L$.
+The test compares $|\Delta L|$ with the specified clearance.
+It is a scalar length check and cannot establish angular alignment or insertion feasibility.
 
 ## The frame model
 
@@ -100,7 +125,106 @@ A singular stiffness indicates an unrestrained motion in the model.
 The solver recovers displacement between nodes using the beam interpolation and the response to loads inside each element.
 This matters even for a beam fixed at both ends, where both nodal translations can be zero while the middle sags.
 
-## Why robot posture matters
+### Section properties and constitutive assumptions
+
+Let $r_o$ denote the outer radius, $t$ the wall thickness and $r_i=r_o-t$ the inner radius.
+The adapter evaluates the annular section properties from
+
+$
+A=\pi(r_o^2-r_i^2),\qquad
+I_y=I_z=I=\frac{\pi}{4}(r_o^4-r_i^4),\qquad
+J=2I,\qquad W=\frac{I}{r_o}.
+$
+
+The distributed gravity load per unit physical length is $\mathbf q=\rho A\mathbf g$.
+The bamboo adapter sets $G=E/[2(1+\nu)]$ with $\nu=0.3$.
+This isotropic approximation fixes the ratio of bending to torsional rigidity.
+Changing $E$ therefore changes both responses.
+Use an explicit `FrameSection` when measured axial, bending and torsional rigidities require independent calibration.
+A uniform tube omits taper, ovality, nodes in the culm and longitudinal variation in material properties.
+
+### Element interpolation and consistent loading
+
+The local $x$ axis runs from end A to end B.
+For an element of length $\ell$, the local displacement vector contains the six degrees of freedom at each end in the order $(u,v,w,\theta_x,\theta_y,\theta_z)$.
+Axial displacement and twist use linear interpolation.
+In the local $xy$ plane the transverse displacement uses cubic Hermite interpolation with $\xi=x/\ell$.
+
+$
+\begin{aligned}
+v(\xi)={}&(1-3\xi^2+2\xi^3)v_A
++\ell(\xi-2\xi^2+\xi^3)\theta_{zA}\\
+&+(3\xi^2-2\xi^3)v_B
++\ell(-\xi^2+\xi^3)\theta_{zB}.
+\end{aligned}
+$
+
+The orthogonal bending plane uses $w$ and the slope $-\theta_y$.
+The [element kernel](../src/Motus.Construction/Structures/FrameKernel.cs) implements the stiffness obtained from the strain energy
+
+$
+U_e=\frac12\int_0^\ell
+\left[EA(u')^2+GJ(\theta_x')^2+EI_z(v'')^2+EI_y(w'')^2\right]\,dx.
+$
+
+Primes denote derivatives with respect to local distance $x$.
+For a uniform local load $q_y$, the equivalent end forces are $q_y\ell/2$ at both ends.
+The corresponding end moments about $z$ are $q_y\ell^2/12$ at A and $-q_y\ell^2/12$ at B.
+A concentrated force acts through the displacement shape functions at its actual position.
+A concentrated bending moment acts through the corresponding slope functions.
+This virtual-work formulation permits continuous attachment coordinates within an element without moving the load to the nearest node.
+
+### Joint offsets, releases and static condensation
+
+For an offset vector $\mathbf r$ from a joint centre to a cane end, small-rotation kinematics and virtual work give
+
+$
+\mathbf u_e=\mathbf u_j+\boldsymbol\theta_j\times\mathbf r,\qquad
+\mathbf M_j=\mathbf M_e+\mathbf r\times\mathbf F_e.
+$
+
+The element transformation $T_e$ includes this coupling at the outer ends of the member.
+The assembly contributions are $T_e^{\mathsf{T}}k_eT_e$ and $T_e^{\mathsf{T}}f_e$.
+Consequently the connector contributes a lever arm even though its distributed weight is zero.
+
+In the general frame API, a released or elastically connected component can have different displacements on the joint and element sides.
+Partition the connection equations into retained joint coordinates $a$ and internal element-side coordinates $b$.
+Eliminating $b$ gives the Schur complement
+
+$
+\bar K=K_{aa}-K_{ab}K_{bb}^{-1}K_{ba},\qquad
+\bar f=f_a-K_{ab}K_{bb}^{-1}f_b.
+$
+
+Condensation applies to the load vector as well as stiffness.
+For example, a rotational release must remove the transmitted end moment under distributed gravity.
+The solver recovers the element-side coordinates after solving the retained system so that curvature and internal forces reflect the release.
+
+### Numerical conditioning and interior extrema
+
+The dense Cholesky solver tests each pivot against $10^{-10}$ times the magnitude of the corresponding original diagonal entry.
+A failed pivot can indicate a mechanism or severe numerical ill-conditioning.
+Inspect restraints, released degrees of freedom and stiffness ratios before interpreting a failed solve.
+The free-degree residual measures algebraic equilibrium.
+It cannot establish convergence with respect to element length.
+
+The [field recovery algorithm](../src/Motus.Construction/Structures/FrameFieldBounds.cs) partitions each element at concentrated loads.
+It superposes the homogeneous end-displacement field and the fixed-end response to loads within the element.
+On each interval the translation and rotation components are polynomials of degree at most four.
+The solver reconstructs five Bernstein control vectors from evaluations at the endpoints, quarter points and midpoint.
+
+$
+\mathbf d(s)=\sum_{i=0}^{4}\binom{4}{i}s^i(1-s)^{4-i}\mathbf b_i,\qquad
+\max_{0\le s\le1}\|\mathbf d(s)\|\le\max_i\|\mathbf b_i\|.
+$
+
+The inequality follows from the nonnegative basis weights summing to one.
+Recursive de Casteljau subdivision tightens the bound.
+The implementation retains the upper bound at the depth limit of 20 and uses an absolute pruning tolerance of $10^{-12}$ in the field's SI units.
+This tolerance controls polynomial evaluation within the discretised model.
+It says nothing about uncertainty in material properties or boundary conditions.
+
+## Robot–structure equilibrium
 
 For each mass, gravity produces both a force and a moment about the attachment point.
 
@@ -124,6 +248,50 @@ Released directions transmit no load, finite stiffness represents a spring, and 
 The solver fits all rigid constraints together and checks them again at the deformed pose.
 The solver checks final force and moment balance about the robot centre of mass.
 The bamboo search does not infer a multi-grip load split from simultaneous jaw contact.
+
+### Single-attachment iteration
+
+At fixed joint coordinates, the solver starts from the attachment frame under permanent loads.
+Each iteration transforms the link centres of mass into world coordinates, forms their resultant wrench about the deformed beam centreline, solves the elastic frame and updates the robot base through the fixed mounting transform.
+The default termination criteria require successive attachment translations and rotation vectors to differ by at most $10^{-9}$ m and $10^{-9}$ rad, respectively.
+The default iteration limit is 25.
+A nonconverged sample fails the coupled check even if its final displacement falls below the specified limit.
+
+The moment depends on the reference point.
+For a force $\mathbf F$ applied at beam point $B$, the equivalent moment about jaw origin $J$ is
+
+$
+\mathbf M_J=\mathbf M_B+(\mathbf p_B-\mathbf p_J)\times\mathbf F.
+$
+
+[Static effort recovery](../src/Motus.Construction/Structures/StaticEffort.cs) uses the transported moment in the virtual work of the moving jaw.
+Central differences of forward kinematics perturb one independent driver at a time by $10^{-6}$ rad or m.
+The calculation includes dependent joint motion through the kinematic tree.
+The resulting effort excludes inertia, drive friction and transmission losses.
+
+### Multiple attachments and load sharing
+
+For $n$ grips the solver constructs a $6n\times6n$ compliance matrix $C$ from unit force and moment responses.
+Block $C_{ij}$ maps a wrench at grip $j$ to the displacement and rotation at grip $i$.
+The off-diagonal blocks couple grips through the structure.
+
+The solver first fits the rigid directions jointly by iterative least squares.
+It then solves for $6n$ local wrench components $\lambda$ and six rigid-body increments $x$.
+For the constrained directions the compatibility equations have the form
+
+$
+(C_{\mathrm{local}}+D)\lambda-Gx=g_0-a_0.
+$
+
+Here $D$ represents grip compliance, $G$ maps base motion to local grip motion, $g_0$ contains the initial gaps after fitting and $a_0$ is the permanent-load displacement at the grips.
+A finite positive stiffness $k$ contributes $1/k$ to the corresponding diagonal of $D$.
+A rigid direction contributes zero compliance.
+A released direction replaces its compatibility equation with $\lambda_i=0$.
+
+Six further equations enforce force and moment equilibrium using the displaced attachment positions.
+The solver checks rigid closure again in the final deformed member frames.
+Default compatibility tolerances are 1 mm and 0.01 rad per constrained component.
+These geometric tolerances serve a different purpose from the numerical iteration tolerances.
 
 ## Interpreting the checks
 
@@ -159,7 +327,72 @@ It does not mean the robot can carry twice the payload.
 No modelled compression gives an infinite factor.
 For a compressed frame, check convergence and repeat with more elements, especially near releases and point loads.
 
-## Before relying on a plan
+### Geometric stiffness and eigenvalue extraction
+
+The solver splits the axial-force diagram at concentrated loads.
+On each interval, axial force varies at most linearly and each cubic Hermite displacement has a quadratic slope.
+The product of two slopes and axial force therefore has degree at most five.
+Three-point Gauss–Legendre quadrature integrates this polynomial exactly within the assumed element field.
+The geometric stiffness includes bending in both transverse planes and excludes torsional and lateral–torsional buckling.
+
+With $K=LL^{\mathsf{T}}$ on the free degrees of freedom, the solver forms the symmetric matrix
+
+$
+H=L^{-1}(-K_G)L^{-\mathsf{T}},\qquad
+\lambda_{\mathrm{cr}}=\frac{1}{\mu_{\max}^{+}(H)}.
+$
+
+The largest positive eigenvalue governs forward loading.
+Selecting the eigenvalue of largest absolute magnitude could select a reverse-load mode in a frame with mixed tension and compression.
+Cyclic Jacobi rotations reduce the off-diagonal entries.
+The default stopping criterion limits the maximum absolute off-diagonal row sum to $10^{-10}$ times the largest positive diagonal estimate, with a maximum of 500 sweeps.
+The recovered mode has unit maximum absolute component and represents a relative shape.
+
+An element with both end rotations released and transverse translations restrained can lose its internal bending mode after condensation.
+The solver checks each compressed single-element member for representable curvature in both planes.
+A resolved mode elsewhere in the frame cannot compensate for a missing local mode.
+An unresolved calculation returns `Converged = false` and an undefined factor.
+
+### Second-order displacement correction
+
+Define $S=-K_G$ at the axial forces from the first-order solution $u$.
+The optional correction solves
+
+$
+(K-S)\Delta u=Su,\qquad u_{\mathrm{II}}=u+\Delta u.
+$
+
+The implementation recovers the incremental field using the same end-connection maps as the elastic solve.
+With compression present, the check requires at least two elements per member and a positive-definite tangent matrix.
+A failed factorisation makes the drift check fail.
+This single correction freezes axial forces and omits post-buckling equilibrium, large rotations and redistribution of grip loads.
+
+## Analytical verification example
+
+Consider a horizontal cantilever of physical length 0.240 m with a fixed root, zero connector offsets and a 9.81 N vertical tip force acting through the centreline.
+Use the section and material properties from the configuration example.
+The load represents a 1 kg point mass with zero additional applied couple.
+The member also carries its own uniformly distributed weight.
+
+| Quantity | Expression | Reference value |
+| --- | --- | ---: |
+| Cross-sectional area | $A$ | 138.230 mm² |
+| Second moment of area | $I$ | 8,432.035 mm⁴ |
+| Distributed weight | $q=\rho A g$ | 0.949226 N/m |
+| Root reaction magnitude | $P+qL$ | 10.0378 N |
+| Root bending moment magnitude | $PL+qL^2/2$ | 2.38174 N·m |
+| Extreme-fibre bending stress | $M_{\mathrm{root}}r_o/I$ | 3.38956 MPa |
+| Self-weight tip deflection | $qL^4/(8EI)$ | 0.003112 mm |
+| Point-load tip deflection | $PL^3/(3EI)$ | 0.357403 mm |
+| Total tip deflection | $\delta_g+\delta_P$ | 0.360515 mm |
+
+These are closed-form reference values calculated independently of the finite-element solver.
+The displacement ratio against the example 5 mm limit is 0.0721.
+The stress ratio against 50 MPa is 0.0678.
+Displacement governs these two criteria for this load case.
+An eccentric robot centre of mass would introduce an additional couple and change both ratios.
+
+## Verification and interpretation
 
 - Check units, supports, tube dimensions, measured stiffness, mass distribution and the payload offset. Use limits appropriate to the actual connections and material.
 - Refine the mesh and trajectory sampling independently. In the general validator, `MaxDriverStep` bounds increments in radians or metres. Narrow contact permissions with `AllowedContacts` and identify old rigid proxies with `RigidMemberObjects`.
