@@ -74,10 +74,10 @@ At stage $k$, let $K_k$ denote the restrained stiffness of all active members.
 Let $P_k$ map the previous displacement field onto the enlarged mesh and let $\Delta f_{g,k}$ contain only the gravity loads of newly activated members.
 The accumulated permanent state follows
 
-$
+$$
 K_k\Delta u_k=\Delta f_{g,k},\qquad
 u_k=P_k u_{k-1}+\Delta u_k.
-$
+$$
 
 Previously active elements retain their internal forces and receive the incremental elastic response.
 New elements start with zero internal force in their installation configuration.
@@ -86,9 +86,9 @@ The robot load is evaluated separately at each configuration, so successive samp
 Let $\mathbf x_A,\mathbf x_B$ denote the nominal physical cane endpoints and $\mathbf d_A,\mathbf d_B$ their displacements including connector rotation.
 The signed installation mismatch immediately before release is
 
-$
+$$
 \Delta L=\|(\mathbf x_B+\mathbf d_B)-(\mathbf x_A+\mathbf d_A)\|-L.
-$
+$$
 
 Positive mismatch indicates that the available span exceeds the cane length $L$.
 The test compares $|\Delta L|$ with the specified clearance.
@@ -130,11 +130,11 @@ This matters even for a beam fixed at both ends, where both nodal translations c
 Let $r_o$ denote the outer radius, $t$ the wall thickness and $r_i=r_o-t$ the inner radius.
 The adapter evaluates the annular section properties from
 
-$
+$$
 A=\pi(r_o^2-r_i^2),\qquad
 I_y=I_z=I=\frac{\pi}{4}(r_o^4-r_i^4),\qquad
 J=2I,\qquad W=\frac{I}{r_o}.
-$
+$$
 
 The distributed gravity load per unit physical length is $\mathbf q=\rho A\mathbf g$.
 The bamboo adapter sets $G=E/[2(1+\nu)]$ with $\nu=0.3$.
@@ -150,22 +150,22 @@ For an element of length $\ell$, the local displacement vector contains the six 
 Axial displacement and twist use linear interpolation.
 In the local $xy$ plane the transverse displacement uses cubic Hermite interpolation with $\xi=x/\ell$.
 
-$
+$$
 \begin{aligned}
 v(\xi)={}&(1-3\xi^2+2\xi^3)v_A
 +\ell(\xi-2\xi^2+\xi^3)\theta_{zA}\\
 &+(3\xi^2-2\xi^3)v_B
 +\ell(-\xi^2+\xi^3)\theta_{zB}.
 \end{aligned}
-$
+$$
 
 The orthogonal bending plane uses $w$ and the slope $-\theta_y$.
 The [element kernel](../src/Motus.Construction/Structures/FrameKernel.cs) implements the stiffness obtained from the strain energy
 
-$
+$$
 U_e=\frac12\int_0^\ell
 \left[EA(u')^2+GJ(\theta_x')^2+EI_z(v'')^2+EI_y(w'')^2\right]\,dx.
-$
+$$
 
 Primes denote derivatives with respect to local distance $x$.
 For a uniform local load $q_y$, the equivalent end forces are $q_y\ell/2$ at both ends.
@@ -178,10 +178,10 @@ This virtual-work formulation permits continuous attachment coordinates within a
 
 For an offset vector $\mathbf r$ from a joint centre to a cane end, small-rotation kinematics and virtual work give
 
-$
+$$
 \mathbf u_e=\mathbf u_j+\boldsymbol\theta_j\times\mathbf r,\qquad
 \mathbf M_j=\mathbf M_e+\mathbf r\times\mathbf F_e.
-$
+$$
 
 The element transformation $T_e$ includes this coupling at the outer ends of the member.
 The assembly contributions are $T_e^{\mathsf{T}}k_eT_e$ and $T_e^{\mathsf{T}}f_e$.
@@ -191,10 +191,10 @@ In the general frame API, a released or elastically connected component can have
 Partition the connection equations into retained joint coordinates $a$ and internal element-side coordinates $b$.
 Eliminating $b$ gives the Schur complement
 
-$
+$$
 \bar K=K_{aa}-K_{ab}K_{bb}^{-1}K_{ba},\qquad
 \bar f=f_a-K_{ab}K_{bb}^{-1}f_b.
-$
+$$
 
 Condensation applies to the load vector as well as stiffness.
 For example, a rotational release must remove the transmitted end moment under distributed gravity.
@@ -213,10 +213,10 @@ It superposes the homogeneous end-displacement field and the fixed-end response 
 On each interval the translation and rotation components are polynomials of degree at most four.
 The solver reconstructs five Bernstein control vectors from evaluations at the endpoints, quarter points and midpoint.
 
-$
+$$
 \mathbf d(s)=\sum_{i=0}^{4}\binom{4}{i}s^i(1-s)^{4-i}\mathbf b_i,\qquad
 \max_{0\le s\le1}\|\mathbf d(s)\|\le\max_i\|\mathbf b_i\|.
-$
+$$
 
 The inequality follows from the nonnegative basis weights summing to one.
 Recursive de Casteljau subdivision tightens the bound.
@@ -260,9 +260,9 @@ A nonconverged sample fails the coupled check even if its final displacement fal
 The moment depends on the reference point.
 For a force $\mathbf F$ applied at beam point $B$, the equivalent moment about jaw origin $J$ is
 
-$
+$$
 \mathbf M_J=\mathbf M_B+(\mathbf p_B-\mathbf p_J)\times\mathbf F.
-$
+$$
 
 [Static effort recovery](../src/Motus.Construction/Structures/StaticEffort.cs) uses the transported moment in the virtual work of the moving jaw.
 Central differences of forward kinematics perturb one independent driver at a time by $10^{-6}$ rad or m.
@@ -279,9 +279,9 @@ The solver first fits the rigid directions jointly by iterative least squares.
 It then solves for $6n$ local wrench components $\lambda$ and six rigid-body increments $x$.
 For the constrained directions the compatibility equations have the form
 
-$
+$$
 (C_{\mathrm{local}}+D)\lambda-Gx=g_0-a_0.
-$
+$$
 
 Here $D$ represents grip compliance, $G$ maps base motion to local grip motion, $g_0$ contains the initial gaps after fitting and $a_0$ is the permanent-load displacement at the grips.
 A finite positive stiffness $k$ contributes $1/k$ to the corresponding diagonal of $D$.
@@ -337,10 +337,10 @@ The geometric stiffness includes bending in both transverse planes and excludes 
 
 With $K=LL^{\mathsf{T}}$ on the free degrees of freedom, the solver forms the symmetric matrix
 
-$
+$$
 H=L^{-1}(-K_G)L^{-\mathsf{T}},\qquad
 \lambda_{\mathrm{cr}}=\frac{1}{\mu_{\max}^{+}(H)}.
-$
+$$
 
 The largest positive eigenvalue governs forward loading.
 Selecting the eigenvalue of largest absolute magnitude could select a reverse-load mode in a frame with mixed tension and compression.
@@ -358,9 +358,9 @@ An unresolved calculation returns `Converged = false` and an undefined factor.
 Define $S=-K_G$ at the axial forces from the first-order solution $u$.
 The optional correction solves
 
-$
+$$
 (K-S)\Delta u=Su,\qquad u_{\mathrm{II}}=u+\Delta u.
-$
+$$
 
 The implementation recovers the incremental field using the same end-connection maps as the elastic solve.
 With compression present, the check requires at least two elements per member and a positive-definite tangent matrix.
