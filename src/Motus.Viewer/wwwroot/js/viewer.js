@@ -697,7 +697,7 @@
     } else {
       setStrutPose(p.strut);
       for (var j = 1; j < strutPool.length; j++) strutPool[j].visible = false;
-      if (strutPool[0]) strutPool[0].visible = true;
+      if (strutPool[0]) strutPool[0].visible = !!p.strut;
     }
     if (typeof p.axesVisible === 'boolean') {
       frameRoot.visible = p.axesVisible;

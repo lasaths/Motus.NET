@@ -5,6 +5,7 @@ on:
   pull_request:
     branches: [master]
     paths:
+      - 'resources/robots/ur10e_robotiq/**'
       - 'tools/ViewerPlan/**'
       - 'scripts/viewer-cad.py'
       - 'src/Motus.Geometry/**'

@@ -8,6 +8,18 @@ namespace Motus.Core.Tests;
 public class PlanningContextTests
 {
     [Fact]
+    public void AttachmentWindow_DetachIsExclusiveAndUnreleasedPayloadStaysOnTool()
+    {
+        var parts = new[] { new AttachedBody("part", Frame.Identity, CollisionObject.Sphere("part", Frame.Identity, .01)) };
+        var span = new AttachTimeSpan(1, 2, parts, Frame.Identity);
+        Assert.False(span.IsHeldAt(.999));
+        Assert.True(span.IsHeldAt(1));
+        Assert.False(span.IsHeldAt(2));
+        Assert.False(span.IsHeldAt(double.NaN));
+        Assert.True(new AttachTimeSpan(1, 2, parts).IsHeldAt(2));
+    }
+
+    [Fact]
     public void AttachedPair_IsCheckedEvenAfterLastObstacleIsPickedUp()
     {
         var preset = PresetLoader.LoadByModelName("UR5e");

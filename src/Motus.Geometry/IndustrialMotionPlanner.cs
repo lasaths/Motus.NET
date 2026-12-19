@@ -17,7 +17,7 @@ public sealed class IndustrialMotionPlanner
     private readonly BaseFrame _base;
     private readonly ToolFrame _tool;
     private readonly SerialJointChain? _chain;
-    /// <summary>Sticky: empty initial plan scene skips collision for the whole program (Detach must not re-enable checks).</summary>
+    /// <summary>Retain the initial environment policy across detaches. Payload checks are independent.</summary>
     private bool _collisionActive;
 
     public IndustrialMotionPlanner(RobotPreset preset, SerialJointChain? chain = null)
@@ -107,7 +107,7 @@ public sealed class IndustrialMotionPlanner
                 ctx = ctx.Detach(detachSeg.Name, detachSeg.WorldPose);
                 liveOptions = CloneOptions(request.Options, ctx, robotOnly, segment.AllowedCollisionPairs);
                 segmentOptions[i] = liveOptions;
-                if (_collisionActive)
+                if (_collisionActive || ctx.Attached.Count > 0)
                 {
                     var detachHit = PlanningCollision.ValidateEndpoints(currentState, currentState,
                         liveOptions.CollisionScene, liveOptions.CollisionChecker,

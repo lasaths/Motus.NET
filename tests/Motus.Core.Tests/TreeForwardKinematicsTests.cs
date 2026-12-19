@@ -28,7 +28,7 @@ public class TreeForwardKinematicsTests
         Assert.Equal(new[] { 1, 0 }, binding);
         Assert.Throws<ArgumentException>(() => treeFk.BindDrivers(new[] { reversed[0] }));
         Assert.Throws<ArgumentException>(() => treeFk.BindDrivers(new[] { reversed[0], reversed[0] }));
-        var hostQ = q.Reverse().ToArray();
+        var hostQ = Enumerable.Reverse(q).ToArray();
         var serialM = serial.ComputeFlangeTransform(q);
         treeFk.ComputeLinkTransformsInto(binding.Select(i => hostQ[i]).ToArray(), mats);
         AssertMatClose(serialM, mats[tipIdx], 1e-9);

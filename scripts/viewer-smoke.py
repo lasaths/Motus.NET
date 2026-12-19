@@ -50,6 +50,13 @@ with sync_playwright() as pw:
             phase = page.locator("#ur-phase")
             gap = page.locator(".kpi .display")
             assert page.locator("#viewport").get_attribute("data-cad-links") == "17"
+            cycle = page.request.get(f"{base}/{route}-data/cycle.json").json()
+            frames = cycle["Frames"]
+            assert all(len(f["Block"]) == 16 and len(f["Links"]) == len(cycle["Names"]) for f in frames)
+            assert all(f["Held"] == (cycle["Grasp"] <= f["Time"] < cycle["Place"]) for f in frames)
+            assert all(a["Time"] <= b["Time"] for a, b in zip(frames, frames[1:]))
+            assert abs(frames[0]["Block"][7] + .38) < 1e-6
+            assert abs(frames[-1]["Block"][7] - .38) < 1e-6
             assert gap.inner_text().strip().startswith("83")
             page.get_by_role("button", name="Grasp", exact=True).click()
             assert gap.inner_text().strip().startswith("60")

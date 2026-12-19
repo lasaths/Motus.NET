@@ -195,8 +195,13 @@ public sealed class TreeFkCollisionChecker : ICollisionChecker
         if (!ToolSceneCollisionFree(state, scene))
             return false;
 
-        if (_attached.Count > 0 && _tipFk is not null && _tipCount > 0)
+        if (_attached.Count > 0)
         {
+            if (_tipFk is null || _tipCount == 0)
+            {
+                LastHit = "Attached bodies require a TCP chain";
+                return false;
+            }
             if (!AttachAwareCollisionChecker.PairsFree(_attached, scene, _meshBvhCache, _scratch))
             {
                 LastHit = "Attached workpieces overlap";
