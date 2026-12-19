@@ -5,6 +5,7 @@ namespace Motus.Geometry;
 /// <summary>Wraps any checker with TCP-attached body collision.</summary>
 public sealed class AttachAwareCollisionChecker : ICollisionChecker
 {
+    internal RobotMeshCollisionChecker? PayloadChecker { get; init; }
     private readonly ICollisionChecker _inner;
     private readonly IFkSolver _fk;
     private readonly int? _jointCount;
@@ -69,8 +70,10 @@ public sealed class AttachAwareCollisionChecker : ICollisionChecker
     private bool AttachedCollisionFree(JointState state, CollisionScene scene)
     {
         if (_attached.Count == 0) return true;
+        if (PayloadChecker is not null) return PayloadChecker.PayloadFree(state, scene);
         EnsureBvhCache(scene);
         var tcpM = _fk.ComputeTcpTransform(state.Positions, _base.Frame, _tool.Frame);
+        if (!PairsFree(_attached, scene, _meshBvhCache, _scratch)) return false;
         foreach (var body in _attached)
         {
             var localM = Transforms.Multiply(tcpM, Transforms.FromFrame(body.TcpLocalPose));
@@ -82,6 +85,25 @@ public sealed class AttachAwareCollisionChecker : ICollisionChecker
                 if (CollisionGeometry.IntersectsAtPose(body.Geometry, worldM, obj, _meshBvhCache, _scratch))
                     return false;
             }
+        }
+        return true;
+    }
+
+    // Rigid payloads share the same TCP, so their relative poses are configuration-independent.
+    internal static bool PairsFree(IReadOnlyList<AttachedBody> bodies, CollisionScene scene,
+        Dictionary<int, BvhNode> cache, CollisionQueryScratch scratch)
+    {
+        for (int i = 0; i < bodies.Count; i++)
+        for (int j = 0; j < i; j++)
+        {
+            var a = bodies[i];
+            var b = bodies[j];
+            if (scene.IsPairAllowed(CollisionBodies.Attached(a.Name), CollisionBodies.Attached(b.Name)) ||
+                scene.IsPairAllowed(a.Geometry.Name, b.Geometry.Name)) continue;
+            if (CollisionGeometry.Intersects(
+                CollisionGeometry.Transform(a.Geometry, Transforms.FromFrame(a.TcpLocalPose)),
+                CollisionGeometry.Transform(b.Geometry, Transforms.FromFrame(b.TcpLocalPose)), cache, scratch))
+                return false;
         }
         return true;
     }
