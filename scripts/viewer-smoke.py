@@ -13,6 +13,8 @@ with sync_playwright() as pw:
         page.goto(f"{base}/{route}/")
         canvas = page.locator("#viewport canvas")
         canvas.wait_for(timeout=60000)
+        if route != "ur10e":
+            page.locator('#viewport canvas[data-motus-pose="ready"]').wait_for(timeout=60000)
         page.evaluate("document.fonts.ready")
 
         def capture():

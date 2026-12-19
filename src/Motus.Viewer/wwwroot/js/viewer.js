@@ -650,6 +650,8 @@
     const robot = p.robot;
     for (const [node, name] of [[mount,'mount'], [j1,'link_1'], [j2,'link_2'], [j3,'link_3'],
                                 [j4,'link_4'], [j5,'link_5'], [jaw,'tool0']]) {
+      if (robot.links[name]?.length !== 16 || !robot.links[name].every(Number.isFinite))
+        throw new Error('Missing Motus transform for ' + name);
       node.matrixAutoUpdate = false;
       node.matrix.set(...robot.links[name]);
       node.matrixWorldNeedsUpdate = true;
@@ -658,6 +660,7 @@
     lPos.position.x = robot.left;
     rNeg.position.x = -robot.right;
     rPos.position.x = robot.right;
+    renderer.domElement.dataset.motusPose = 'ready';
     if (p.struts && p.struts.length) {
       ensureStrutPool(p.struts.length);
       for (var i = 0; i < strutPool.length; i++) {
