@@ -49,9 +49,9 @@
     mesh.add(lines);
   }
   var mats = {
-    tube: face('link'), elbow: face('joint'), shoulder: face('joint'),
-    wrist: face('joint'), carriage: face('base'), jaw: face('edge'),
-    rail: face('detail'), pole: face('edge'), strut: face('link-line'), node: face('joint')
+    pole: new THREE.MeshLambertMaterial({ color: 0x45454e }),
+    strut: new THREE.MeshLambertMaterial({ color: 0xd9a457 }),
+    node: face('edge')
   };
 
   function makeLabel(text, css) {
@@ -132,14 +132,45 @@
     strut.quaternion.set(pose[3], pose[4], pose[5], pose[6]);
   }
 
-  function partMaterial(name) {
-    if (/^L-grip body|^R-grip carriage/.test(name)) return mats.carriage;
-    if (/rail$/.test(name)) return mats.rail;
-    if (/jaw[-+]$/.test(name)) return mats.jaw;
-    if (/^link |^base tube|^neck/.test(name)) return mats.tube;
-    if (name === 'θ1' || name === 'θ5') return mats.wrist;
-    if (name === 'θ3') return mats.shoulder;
-    return mats.elbow;
+  // Studio finish for the URDF boxes. Only shading normals roll over at
+  // the edges. Silhouettes, depth and the collision meshes remain exact.
+  function partMaterial(part) {
+    var colour = /^R-grip|^θ5$/.test(part.name) ? 0xf366a0 :
+      /^θ/.test(part.name) ? 0xa78cd9 : 0xe9e7e2;
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        pigment: { value: new THREE.Color(colour) },
+        halfSize: { value: new THREE.Vector3().fromArray(part.size).multiplyScalar(0.5) }
+      },
+      vertexShader: `
+        varying vec3 localPosition;
+        void main() {
+          localPosition = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `
+        uniform vec3 pigment, halfSize;
+        uniform mat3 normalMatrix;
+        varying vec3 localPosition;
+        void main() {
+          vec3 innerSize = halfSize - min(vec3(0.0055), halfSize * 0.7);
+          vec3 offset = localPosition - clamp(localPosition, -innerSize, innerSize);
+          vec3 n = normalize(normalMatrix * offset);
+          // Broad key, cool bounce and a soft rim, in camera space.
+          float key = max(0.0, dot(n, normalize(vec3(-0.45, 0.84, 0.58))));
+          float fill = max(0.0, dot(n, normalize(vec3(0.85, 0.2, 0.42))));
+          float rim = pow(1.0 - abs(n.z), 3.0);
+          vec3 light = vec3(0.46, 0.45, 0.51)
+                     + key * vec3(0.56, 0.54, 0.50)
+                     + fill * vec3(0.19, 0.18, 0.22);
+          vec3 matte = pigment * light + vec3(0.12 * rim + 0.07 * key * key);
+          // Fine object-space grain stays attached to each moving part.
+          vec3 grain = fract(floor(localPosition * 1700.0) * vec3(0.1031, 0.1030, 0.0973));
+          grain += dot(grain, grain.yxz + 33.33);
+          float speckle = fract((grain.x + grain.y) * grain.z) - 0.5;
+          gl_FragColor = vec4(matte + 0.035 * speckle, 1.0);
+        }`
+    });
   }
 
   function frameCamera(aspect) {
@@ -287,7 +318,7 @@
 
     renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setClearColor(ink('surface'), 1); // ANDURA color.surface (3D viewport)
+    renderer.setClearColor(ink('void'), 1);
     view.appendChild(renderer.domElement);
 
     scene = new THREE.Scene();
@@ -320,7 +351,7 @@
     } else {
       var ground = new THREE.Mesh(
         new THREE.PlaneGeometry(cell.ground.size, cell.ground.size),
-        face('face-2')
+        new THREE.MeshBasicMaterial({ color: ink('void') })
       );
       ground.rotation.x = -Math.PI / 2;
       scene.add(ground);
@@ -347,7 +378,7 @@
     var grid = new THREE.BufferGeometry();
     grid.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
     scene.add(new THREE.LineSegments(grid, new THREE.LineBasicMaterial({
-      color: ink('line'), opacity: 0.22, transparent: true, depthWrite: false
+      color: ink('line'), opacity: cell.ground.pads && cell.ground.pads.length ? 0.22 : 0, transparent: true, depthWrite: false
     })));
 
     var ring = new THREE.Mesh(
@@ -454,9 +485,8 @@
     cell.parts.forEach(function (p) {
       var parent = linkGroup[p.link];
       if (!parent) return;
-      var mesh = new THREE.Mesh(new THREE.BoxGeometry(p.size[0], p.size[1], p.size[2]), partMaterial(p.name));
+      var mesh = new THREE.Mesh(new THREE.BoxGeometry(p.size[0], p.size[1], p.size[2]), partMaterial(p));
       mesh.position.set(p.pos[0], p.pos[1], p.pos[2]);
-      contour(mesh, mesh.material === mats.tube ? 'link-line' : 'joint-line');
       parent.add(mesh);
       registerCollider(p.name, [mesh]);
       byName[p.name] = mesh;
