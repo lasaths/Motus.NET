@@ -1,6 +1,12 @@
-// A meshless URDF provides the link frames. Dimensions below describe
-// illustrative housings only and are never passed to a collision checker.
-export function create(view, names, inset) {
+export async function create(view, names) {
+    const read = async file => {
+        const response = await fetch(new URL('ur10e-data/' + file, document.baseURI));
+        if (!response.ok) throw new Error('Missing UR10e asset ' + file);
+        return response;
+    };
+    const [parts, data] = await Promise.all([
+        read('links.json').then(r => r.json()), read('links.bin').then(r => r.arrayBuffer())
+    ]);
     const T = window.THREE;
     const scene = new T.Scene();
     const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.01, 12);
@@ -29,51 +35,21 @@ export function create(view, names, inset) {
     function box(parent, mat, size, pos) {
         return mesh(parent, new T.BoxGeometry(...size), mat, ...pos);
     }
-    function shaft(parent, mat, radius, length, pos, axis = 'z') {
-        const obj = mesh(parent, new T.CylinderGeometry(radius, radius, length, 48), mat, ...pos);
-        if (axis === 'z') obj.rotation.x = Math.PI / 2;
-        if (axis === 'x') obj.rotation.z = Math.PI / 2;
-        return obj;
+    let offset = 0;
+    for (const {name, vertices, indices} of parts) {
+        if (!nodes[name]) throw new Error('Unknown URDF link ' + name);
+        const geometry = new T.BufferGeometry();
+        geometry.setAttribute('position', new T.BufferAttribute(new Float32Array(data, offset, vertices*3), 3));
+        offset += vertices*12;
+        geometry.setIndex(new T.BufferAttribute(new Uint32Array(data, offset, indices), 1));
+        offset += indices*4;
+        geometry.computeVertexNormals();
+        const material = name === 'robotiq_base' ? pink : name.includes('finger_tip') ? grey :
+            /shoulder|wrist_2|knuckle/.test(name) ? lilac : white;
+        mesh(nodes[name], geometry, material, 0, 0, 0);
     }
-    function cap(parent, r, z) {
-        shaft(parent, lilac, r, 0.016, [0,0,z]);
-        shaft(parent, grey, r * 0.48, 0.018, [0,0,z]);
-    }
-
-    shaft(scene, grey, .132, .023, [0,0,.0115]);
-    shaft(scene, white, .09, .153, [0,0,.099]);
-    shaft(nodes.shoulder_link, white, .091, .218, [0,-.036,0], 'y');
-    shaft(nodes.upper_arm_link, white, .078, .132, [0,0,.146]);
-    cap(nodes.upper_arm_link, .071, .215);
-    function arm(link, length, offset, radius) {
-        shaft(link, white, radius, length, [-length/2,0,offset], 'x');
-        for (const x of [-.088, .088-length])
-            shaft(link, grey, radius+.002, .012, [x,0,offset], 'x');
-    }
-    arm(nodes.upper_arm_link, .6127, .146, .055);
-    shaft(nodes.forearm_link, white, .073, .246, [0,0,.087]);
-    cap(nodes.forearm_link, .066, .214);
-    cap(nodes.forearm_link, .066, -.04);
-    arm(nodes.forearm_link, .57155, .027, .045);
-    shaft(nodes.wrist_1_link, white, .059, .233, [0,0,-.067]);
-    cap(nodes.wrist_1_link, .053, -.187);
-    shaft(nodes.wrist_2_link, white, .055, .212, [0,0,-.060]);
-    cap(nodes.wrist_2_link, .049, .049);
-    shaft(nodes.wrist_3_link, white, .051, .114, [0,0,-.057]);
-    shaft(nodes.tool0, grey, .049, .018, [0,0,.006]);
-    shaft(nodes.robotiq_base, pink, .042, .047, [0,0,.025]);
-    box(nodes.robotiq_base, grey, [.082,.049,.024], [0,0,.048]);
-    for (const side of ['left','right']) {
-        const sign = side === 'left' ? 1 : -1;
-        const part = name => nodes['robotiq_' + side + '_' + name];
-        box(part('knuckle'), pink, [.039,.021,.013], [sign*.016,0,-.002]);
-        box(part('finger'), pink, [.013,.021,.051], [sign*.003,0,.023]).rotation.y = sign*.119;
-        box(part('inner_knuckle'), grey, [.009,.014,.046], [sign*.018,0,.016]).rotation.y = sign*.80;
-        const tip = part('finger_tip');
-        shaft(tip, grey, .009, .024, [0,0,0], 'y');
-        box(tip, pink, [.015,.024,.052], [sign*(.012-inset),0,.022]);
-        box(tip, dark, [.006,.026,.032], [sign*(.003-inset),0,.035]);
-    }
+    if (offset !== data.byteLength || parts.length !== 17) throw new Error('Invalid CAD assembly');
+    view.dataset.cadLinks = String(parts.length);
     const block = box(scene, gold, [.06,.06,.085], [.72,-.38,.0925]);
     for (const y of [-.38,.38]) {
         box(scene, grey, [.26,.26,.05], [.72,y,.025]);

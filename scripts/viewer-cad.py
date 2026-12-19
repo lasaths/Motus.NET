@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 import xml.etree.ElementTree as ET
 
 import collada
@@ -17,7 +18,8 @@ BASE = f"https://raw.githubusercontent.com/lasaths/Motus.Grasshopper/{REV}/resou
 def fetch(folder, name):
     path = folder / name
     path.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["curl", "-fsSL", "--retry", "3", f"{BASE}/{name}", "-o", path], check=True)
+    print(name, flush=True)
+    subprocess.run(["curl", "--max-time", "35", "-fsSL", "--retry", "3", f"{BASE}/{name}", "-o", path], check=True)
     return path
 
 
@@ -27,6 +29,7 @@ def triple(origin, key):
 
 def bake(folder, urdf):
     pieces = []
+    inset = 0.0
     with (OUT / "links.bin").open("wb") as stream:
         for link in ET.parse(urdf).findall("link"):
             for visual in link.findall("visual"):
@@ -50,6 +53,10 @@ def bake(folder, urdf):
                 xyz = np.vstack(vertices) * (doc.assetInfo.unitmeter or 1)
                 xyz = xyz * np.fromstring(mesh.get("scale", "1 1 1"), sep=" ")
                 xyz = xyz @ rotation.T + triple(origin, "xyz")
+                if name == "robotiq_left_finger_tip":
+                    inset -= xyz[:, 0].min()
+                elif name == "robotiq_right_finger_tip":
+                    inset += xyz[:, 0].max()
                 print(name, xyz.min(0), xyz.max(0), flush=True)
                 if not np.isfinite(xyz).all() or len(xyz) % 3:
                     raise ValueError(name)
@@ -60,14 +67,15 @@ def bake(folder, urdf):
     if len(pieces) != 17:
         raise ValueError("Incomplete UR10e and 2F-85 assembly")
     (OUT / "links.json").write_text(json.dumps(pieces))
+    return inset
 
 
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)
     OUT.mkdir(parents=True, exist_ok=True)
     urdf = fetch(folder, "ur10e_robotiq.urdf")
-    for mesh in ET.parse(urdf).iter("mesh"):
-        fetch(folder, mesh.attrib["filename"])
-    bake(folder, urdf)
+    with ThreadPoolExecutor(6) as pool:
+        list(pool.map(lambda mesh: fetch(folder, mesh.attrib["filename"]), ET.parse(urdf).iter("mesh")))
+    inset = bake(folder, urdf)
     subprocess.run(["dotnet", "run", "--project", ROOT / "tools/ViewerPlan",
-                    "-c", "Release", "--", urdf, OUT / "cycle.json"], check=True)
+                    "-c", "Release", "--", urdf, OUT / "cycle.json", str(inset)], check=True)

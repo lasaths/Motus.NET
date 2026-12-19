@@ -5,7 +5,7 @@ using Motus.Presets;
 
 var ur = UrdfRobotLoader.Load(args[0]);
 var links = ur.CollisionModel?.Links ?? throw new InvalidDataException("Missing arm collision meshes");
-if (links.Count < 7) throw new InvalidDataException("Incomplete UR10e collision geometry");
+if (links.Count != 6) throw new InvalidDataException("Incomplete UR10e collision geometry");
 var tool = CollisionObject.Box("gripper", new Frame(0, 0, .095), .18, .10, .19);
 var robot = new RobotModel(ur.Preset, new RobotCollisionModel(links, tool), ur.JointNames);
 var start = new JointState(new double[] {
@@ -36,7 +36,70 @@ var points = path.Points.Select(p => new {
 }).ToArray();
 foreach (var group in points.GroupBy(p => p.Segment))
     Console.WriteLine($"Segment {group.Key}: {group.Count()} points through {group.Last().Time}s, width {group.Last().Width}");
+
+var tree = ur.Tree!;
+var fk = new TreeForwardKinematics(tree);
+var names = tree.Links.Select(l => l.Name).ToArray();
+var drivers = ur.JointNames.Append("robotiq_left_knuckle").ToArray();
+var order = tree.DriverJointIndices.Select(i => Array.IndexOf(drivers, tree.Joints[i].Name)).ToArray();
+if (order.Length != 7 || order.Any(i => i < 0)) throw new InvalidDataException("Unexpected drivers");
+var toolIndex = tree.IndexOfLink("tool0");
+var left = tree.IndexOfLink("robotiq_left_finger_tip");
+var right = tree.IndexOfLink("robotiq_right_finger_tip");
+double inset = double.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture);
+var sample = names.Select(_ => new double[16]).ToArray();
+var joints = new double[7];
+double Pose(double angle)
+{
+    joints[6] = angle;
+    fk.ComputeLinkTransformsInto(order.Select(i => joints[i]).ToArray(), sample);
+    var a = sample[left];
+    var b = sample[right];
+    double d = 0;
+    for (int i = 3; i < 12; i += 4) d += Math.Pow(a[i] - b[i], 2);
+    return Math.Sqrt(d) - inset;
+}
+
+var offset = Transforms.Multiply(Transforms.Inverse(Transforms.FromFrame(Target(-.38).Tcp)),
+    Transforms.FromFrame(block.Pose));
+var frames = new List<object>();
+string[] phases = { "Hover", "Approach", "Close jaws", "Attach", "Lift", "Transfer",
+                    "Lower", "Release", "Detach", "Retract" };
+var transfer = points.Where(p => p.Segment == 5).ToArray();
+double carry = transfer[transfer.Length / 2].Time;
+for (int i = 0; i < points.Length; i++)
+{
+    var b = points[i];
+    var a = points[Math.Max(0, i - 1)];
+    int count = Math.Max(1, (int)Math.Ceiling((b.Time - a.Time) * 50));
+    for (int k = 1; k <= count; k++)
+    {
+        double t = (double)k / count;
+        double time = k == count ? b.Time : a.Time + (b.Time - a.Time) * t;
+        for (int j = 0; j < 6; j++) joints[j] = a.Q[j] + t * (b.Q[j] - a.Q[j]);
+        double width = a.Width + t * (b.Width - a.Width);
+        // Solve for jaw separation using the actual mimic joints and CAD pad faces.
+        double low = 0, high = .8;
+        for (int n = 0; n < 21; n++)
+        {
+            double mid = (low + high) / 2;
+            if (Pose(mid) > width) low = mid;
+            else high = mid;
+        }
+        double gap = Pose((low + high) / 2);
+        if (Math.Abs(gap - width) > .00001)
+            throw new InvalidDataException($"Unreachable jaw gap {width}, measured {gap}");
+        bool held = time >= span.StartSeconds && time < span.EndSeconds;
+        var tcp = sample[toolIndex];
+        var part = held ? Transforms.ToFrame(Transforms.Multiply(tcp, offset))
+            : time < span.StartSeconds ? block.Pose : release;
+        frames.Add(new {
+            Time = time, Links = sample.Select(m => m.Select(x => (float)x).ToArray()).ToArray(),
+            Block = new[] { part.X, part.Y, part.Z }, Held = held, GapMm = (int)Math.Round(gap*1000),
+            Phase = time >= path.DurationSeconds ? "Placed" : phases[b.Segment]
+        });
+    }
+}
 File.WriteAllText(args[1], JsonSerializer.Serialize(new {
-    Points = points, Grasp = span.StartSeconds, Place = span.EndSeconds,
-    Release = new[] { release.X, release.Y, release.Z }, Names = ur.JointNames
+    Frames = frames, Grasp = span.StartSeconds, Place = span.EndSeconds, Carry = carry, Names = names
 }));

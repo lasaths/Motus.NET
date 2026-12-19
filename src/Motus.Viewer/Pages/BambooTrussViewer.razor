@@ -513,7 +513,7 @@
         if (!_threeReady || _cell is null) return;
         object? strut = null;
         object? struts = null;
-        object? mount = null;
+        double[]? mount = null;
         object? anchors = null;
         List<string>? hubs = null;
         if (_trussScan is not null)
@@ -523,8 +523,7 @@
             struts = poses.Select(p => new { name = p.Name, pose = p.Pose }).ToList();
             // The L-grip (mount) is wherever FK from the clamped base puts it — drawn exactly where Motus collides it.
             var (lw, _) = _trussScan.GrippersAt(_t, _qDeg);
-            var f = Transforms.ToFrame(lw);
-            mount = new { p = new[] { f.X, f.Y, f.Z }, q = new[] { f.Qx, f.Qy, f.Qz, f.Qw } };
+            mount = lw;
             // A ring + label for every clamped gripper (the base, and the other one too whenever it is clamped).
             anchors = _trussScan.ClampsAt(_t, _qDeg, _gR, _gL).Select(c => new
             {
@@ -534,12 +533,9 @@
         }
         var payload = new
         {
-            q = _qDeg,
-            mount,
+            robot = _cell.DisplayPose(_qDeg, _gL, _gR, mount),
             anchors,
             hubs,
-            gL = _gL,
-            gR = _gR,
             strut,
             struts,
             axesVisible = _axesVisible,

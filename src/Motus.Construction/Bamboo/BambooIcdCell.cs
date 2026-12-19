@@ -772,6 +772,26 @@ public sealed class BambooIcdCell
     }
 
     /// <summary>JSON-friendly cell description for viewer.js (parts + environment), so drawing == collision.</summary>
+    private TreeForwardKinematics? _displayFk;
+
+    // Absolute viewer matrices, including the moving mount for R-base truss steps.
+    public object DisplayPose(double[] degrees, double leftMm, double rightMm, double[]? mount = null)
+    {
+        var tree = Urdf.Tree!;
+        var world = tree.Links.Select(_ => new double[16]).ToArray();
+        var q = RadFromDeg(degrees);
+        var drivers = tree.DriverJointIndices.Select(i =>
+            q[Array.IndexOf(Urdf.JointNames.ToArray(), tree.Joints[i].Name)]).ToArray();
+        (_displayFk ??= new TreeForwardKinematics(tree)).ComputeLinkTransformsInto(drivers, world);
+        var basis = Transforms.Multiply(mount ?? MountViewer,
+            Transforms.Inverse(world[tree.IndexOfLink(Robot.L.Link)]));
+        return new {
+            links = tree.Links.Select((link, i) => (link.Name, Matrix: Transforms.Multiply(basis, world[i])))
+                .ToDictionary(pair => pair.Name, pair => pair.Matrix),
+            left = PlateShift(leftMm), right = PlateShift(rightMm)
+        };
+    }
+
     public object CellDescription() => new
     {
         seg = Seg,

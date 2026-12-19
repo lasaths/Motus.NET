@@ -1,6 +1,8 @@
 @page "/ur10e"
 @implements IAsyncDisposable
 @inject IJSRuntime JS
+@inject HttpClient Http
+@using System.Net.Http.Json
 @using System.Diagnostics
 
 <PageTitle>UR10e · Pick and place</PageTitle>
@@ -28,7 +30,7 @@
             <div class="cellsum">
                 <span class="label">Robotiq 2F-85 · Simulation</span>
                 <span class="title" id="ur-phase">@(_error ?? _frame?.Phase ?? "Loading…")</span>
-                <span class="phase muted" id="ur-part">@(_frame is null ? "" : _frame.Held ? "Block held" : _time >= 7.4 ? "At destination" : "At source")</span>
+                <span class="phase muted" id="ur-part">@(_frame is null ? "" : _frame.Held ? "Block held" : _time >= _model!.Plan.Place ? "At destination" : "At source")</span>
             </div>
             <div class="kpi">
                 <span class="label">Jaw gap</span>
@@ -42,13 +44,13 @@
                     <span>@(_speed.ToString("0.##"))×</span>
                 </div>
                 <div class="btns">
-                    <button class="hit" disabled="@(_frame is null)" @onclick="() => Seek(2.6)">Grasp</button>
-                    <button class="hit" disabled="@(_frame is null)" @onclick="() => Seek(5)">Carry</button>
-                    <button class="hit" disabled="@(_frame is null)" @onclick="() => Seek(7.4)">Place</button>
+                    <button class="hit" disabled="@(_frame is null)" @onclick="() => Seek(_model!.Plan.Grasp)">Grasp</button>
+                    <button class="hit" disabled="@(_frame is null)" @onclick="() => Seek(_model!.Carry)">Carry</button>
+                    <button class="hit" disabled="@(_frame is null)" @onclick="() => Seek(_model!.Plan.Place)">Place</button>
                 </div>
             </div>
             <p class="muted">Move a 60 mm wide block between two stations. The six arm joints and coupled fingers use Motus forward kinematics.</p>
-            <p class="muted">Simplified housings and pads. Illustrative motion only. No collision or hardware validation.</p>
+            <p class="muted">Motus PickPlaceCycle · CAD playback. Sampled collision checks use a gripper envelope. Simulation only. <a href="ur10e-data/NOTICE.txt">Credits</a></p>
             <ViewerLinks Current="ur10e/" />
         </aside>
     </main>
@@ -81,7 +83,8 @@
     private IJSObjectReference? _module, _scene;
     private bool _showControls, _follow, _isPlaying, _disposed;
     private double _time, _speed = 1;
-    private int _scrub => (int)Math.Round(_time * 1000 / UrTransfer.Duration);
+    private double Duration => _model?.Duration ?? 1;
+    private int _scrub => (int)Math.Round(_time * 1000 / Duration);
     private int _generation;
     private string? _error;
 
@@ -90,10 +93,11 @@
         if (!firstRender) return;
         try
         {
-            _model = new UrTransfer();
+            _model = new UrTransfer(await Http.GetFromJsonAsync<UrTransfer.Cycle>("ur10e-data/cycle.json")
+                ?? throw new InvalidDataException("Missing Motus trajectory."));
             _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/ur-transfer.js");
             if (_disposed) { await _module.DisposeAsync(); return; }
-            _scene = await _module.InvokeAsync<IJSObjectReference>("create", _view, _model.Names, _model.PadInset);
+            _scene = await _module.InvokeAsync<IJSObjectReference>("create", _view, _model.Names);
             await Draw();
         }
         catch (Exception ex) { _error = ex.Message; _frame = null; }
@@ -112,15 +116,15 @@
         int generation = ++_generation;
         _isPlaying = !_isPlaying;
         if (!_isPlaying) return;
-        if (_time >= UrTransfer.Duration) _time = 0;
+        if (_time >= Duration) _time = 0;
         var clock = Stopwatch.StartNew();
         while (generation == _generation && !_disposed)
         {
-            _time = Math.Min(UrTransfer.Duration, _time + clock.Elapsed.TotalSeconds * _speed);
+            _time = Math.Min(Duration, _time + clock.Elapsed.TotalSeconds * _speed);
             clock.Restart();
             await Draw();
             if (generation != _generation || _disposed) return;
-            if (_time >= UrTransfer.Duration) { _isPlaying = false; return; }
+            if (_time >= Duration) { _isPlaying = false; return; }
             StateHasChanged();
             await Task.Delay(25);
         }
@@ -128,13 +132,13 @@
 
     private Task ResetAll() => Seek(0);
     private Task OnScrub(ChangeEventArgs e) =>
-        int.TryParse(e.Value?.ToString(), out int tick) ? Seek(tick * UrTransfer.Duration / 1000) : Task.CompletedTask;
+        int.TryParse(e.Value?.ToString(), out int tick) ? Seek(tick * Duration / 1000) : Task.CompletedTask;
 
     private Task Seek(double seconds)
     {
         ++_generation;
         _isPlaying = false;
-        _time = Math.Clamp(seconds, 0, UrTransfer.Duration);
+        _time = Math.Clamp(seconds, 0, Duration);
         return Draw();
     }
 

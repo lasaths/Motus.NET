@@ -343,9 +343,7 @@
             : BambooIcdCell.ToViewerPose(_cell.StrutWorld(_scan.Track, _hold, _qDeg));
         var payload = new
         {
-            q = _qDeg,
-            gL = _gL,
-            gR = _gR,
+            robot = _cell.DisplayPose(_qDeg, _gL, _gR),
             strut,
             axesVisible = _axesVisible,
             hitParts = HitParts()
