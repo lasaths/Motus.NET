@@ -214,3 +214,81 @@ input[type="range"]:disabled { opacity: var(--andura-opacity-dim); }
 .tl-block span { padding: 0 0 0 1px; text-indent: 0; }
 .tl-block { padding: 0; }
 .controls h1:focus { outline: none; }
+
+/* Compact playback view. Keep the model mounted while the editor opens. */
+.mobile-panel { display: none; }
+.viewer-container { height: 100dvh; }
+@media (max-width: 899px) {
+  .viewer-container {
+    --studio-lavender: #c3b0f2;
+    --m: var(--andura-size-margin-phone);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .top { gap: var(--andura-space-8); height: auto; min-height: var(--andura-size-header-phone); }
+  .top .facts, .top > .label, .viewport .legend, .estop { display: none; }
+  .top .h1 { font-size: calc(var(--andura-type-h1-phone-fontSize) * var(--s)); color: var(--andura-color-text); }
+  .mobile-panel { display: inline-flex; margin-left: auto; padding: 0 var(--andura-space-8); border: 0; color: var(--studio-lavender); }
+  .main { flex-direction: column; overflow: hidden; gap: 0; }
+  .viewport-wrap { flex: 1 1 0; min-height: 0; margin: 0; height: auto; background: var(--andura-color-void); }
+  .controls {
+    flex: none; width: auto; max-height: 36%; overflow: auto; overscroll-behavior: contain;
+    padding: var(--andura-space-16) var(--m); gap: var(--andura-space-16);
+    border-top: 1px solid var(--andura-color-surface-lift);
+  }
+  .controls > * { flex-shrink: 0; min-width: 0; overflow-wrap: anywhere; }
+  .controls .phase { white-space: normal; overflow-wrap: anywhere; }
+  .main:not(.editing) .controls > :is(.sect, .check, .note, #tasks, p.muted),
+  .main:not(.editing) .arm-joints:not(:has(.joint-loading)),
+  .controls .warn:empty { display: none; }
+  .main:not(.editing) .controls.col {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  }
+  .main:not(.editing) .kpi { align-items: flex-end; gap: var(--andura-space-4); }
+  .main:not(.editing) .kpi .bar { width: 100%; }
+  .main:not(.editing) .kpi .vals { max-width: 40vw; }
+  .kpi .value { white-space: normal; overflow-wrap: anywhere; }
+  .editing .controls { flex: 1 1 58%; min-height: 0; max-height: none; background: var(--andura-color-surface); }
+  .editing .viewport-wrap { flex: 0 0 42%; }
+  .editing .controls > .phase { order: -1; }
+  .controls .btns, .controls .row, .band .r, dialog .acts { flex-wrap: wrap; }
+  .field input, .field select { font-size: max(var(--andura-space-16), calc(var(--label) * var(--s))); }
+  .arm-joints .row input { height: var(--andura-size-touch-min); }
+  .band { overflow: auto; max-height: 26dvh; }
+  .band .r { gap: var(--andura-space-8); padding-block: var(--andura-space-8); }
+  .band .r .trunc { order: 1; flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .band .acts { display: flex; }
+  dialog { max-width: 100%; }
+  .timeline {
+    height: auto; gap: 0; flex-direction: column-reverse; align-items: stretch;
+    padding: 0 var(--m) var(--andura-space-8); background: var(--andura-color-surface);
+  }
+  .tl-body { flex: none; }
+  .tl-controls { display: grid; grid-template-columns: 1fr auto auto; }
+  .tl-controls button { min-width: var(--andura-size-touch-min); padding: 0 var(--andura-space-8); }
+  .tl-controls .playback {
+    background: var(--studio-lavender); color: var(--andura-color-void); border-color: transparent;
+    gap: var(--andura-space-8); font-weight: 600; font-size: calc(var(--body) * var(--s));
+  }
+  .tl-controls .playback:hover:not(:disabled) { background: var(--andura-color-text); }
+  .playback::before {
+    content: ""; width: .85em; height: .95em; background: currentColor;
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+  }
+  .playback.active::before { clip-path: polygon(0 0, 35% 0, 35% 100%, 65% 100%, 65% 0, 100% 0, 100% 100%, 0 100%); }
+  .tl-readout { display: block; min-width: 7ch; }
+  .tl-pct { font-size: calc(var(--body) * var(--s)); }
+  .tl-track .tl-fill { background: var(--studio-lavender); }
+  .tl-track input.tl-scrub { touch-action: pan-y; }
+  .tl-controls { container-type: inline-size; }
+  @container (max-width: 17em) { .tl-readout { display: none; } }
+}
+@media (max-width: 899px) and (orientation: landscape) {
+  .main { flex-direction: row; }
+  .controls, .editing .controls { width: 42%; flex: 0 0 42%; max-height: 100%; border-top: 0; }
+  .editing .viewport-wrap { flex: 1; }
+  .main:not(.editing) .controls.col { display: flex; align-items: stretch; }
+  .main:not(.editing) .kpi { align-items: flex-start; }
+  .timeline { flex-direction: row; gap: var(--andura-space-16); padding-block: var(--andura-space-4); }
+  .tl-body { flex: 1; }
+  .tl-controls { width: 48%; }
+}
