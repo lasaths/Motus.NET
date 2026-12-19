@@ -28,7 +28,6 @@
   var axisGroups = [];
   var frameRoot;
   var colliderByName = {};
-  var dragging = false, lx = 0, ly = 0;
   var ready = false;
   var strutGeoTemplate = null;
   var strutNodeOffsets = [-0.09, 0, 0.09];
@@ -173,12 +172,13 @@
     });
   }
 
+  var minFrameAspect = 1;
   function frameCamera(aspect) {
     // Match the former 34 degree lens at the target. Preserve width on narrow screens.
     var half = dist * Math.tan(17 * DEG);
-    camera.right = half * Math.max(1, aspect);
+    camera.right = half * Math.max(minFrameAspect, aspect);
     camera.left = -camera.right;
-    camera.top = half * Math.max(1, 1 / aspect);
+    camera.top = camera.right / aspect;
     camera.bottom = -camera.top;
     camera.updateProjectionMatrix();
   }
@@ -407,6 +407,8 @@
 
     // /bamboo-truss fixtures: anchor posts, stakes (L-grip anchors) and the feed pegs — exactly the Motus objects.
     if ((cell.posts || []).length) {
+      // Keep the outboard feed rack inside the portrait crop.
+      minFrameAspect = 1.24;
       // Frame the whole site: the outboard stakes / stock beyond A as well as the A–D span.
       var minX = Math.min.apply(null, cell.posts.map(function (p) { return p.x; }));
       var maxX = Math.max.apply(null, cell.posts.map(function (p) { return p.x; }));
@@ -532,21 +534,35 @@
     applyJoints([-90, -72, -80, -24, 0]);
 
     view.style.touchAction = 'none';
+    var pointers = new Map();
+    function separation() {
+      var pair = Array.from(pointers.values());
+      return Math.max(1, Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y));
+    }
     view.addEventListener('pointerdown', function (e) {
-      if (!e.isPrimary || e.button !== 0) return;
+      if (e.button !== 0 || pointers.size >= 2) return;
       view.setPointerCapture(e.pointerId);
-      dragging = true; lx = e.clientX; ly = e.clientY;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       view.classList.add('drag');
     });
-    view.addEventListener('lostpointercapture', function () {
-      dragging = false; view.classList.remove('drag');
-    });
+    function release(e) {
+      pointers.delete(e.pointerId);
+      if (!pointers.size) view.classList.remove('drag');
+    }
+    view.addEventListener('pointerup', release);
+    view.addEventListener('pointercancel', release);
+    view.addEventListener('lostpointercapture', release);
     view.addEventListener('pointermove', function (e) {
-      if (!dragging || !view.hasPointerCapture(e.pointerId)) return;
-      var dx = e.clientX - lx, dy = e.clientY - ly;
-      lx = e.clientX; ly = e.clientY;
-      theta -= dx * 0.005;
-      phi = Math.max(0.25, Math.min(1.45, phi - dy * 0.005));
+      var previous = pointers.get(e.pointerId);
+      if (!previous) return;
+      var span = pointers.size === 2 ? separation() : 0;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (span) {
+        dist = Math.max(0.35, Math.min(2.4, dist * span / separation()));
+      } else {
+        theta -= (e.clientX - previous.x) * 0.005;
+        phi = Math.max(0.25, Math.min(1.45, phi - (e.clientY - previous.y) * 0.005));
+      }
       updateCamera();
     });
     view.addEventListener('wheel', function (e) {
@@ -563,7 +579,7 @@
     }
     view.addEventListener('dblclick', resetView);
     view.tabIndex = 0;
-    view.title = 'Orthographic · Drag to orbit · Scroll to zoom · Double-click or Home to reset';
+    view.title = 'Orthographic · Drag to orbit · Pinch or scroll to zoom · Double-click or Home to reset';
     view.setAttribute('aria-label', view.title);
     view.addEventListener('keydown', function (e) {
       if (e.key === 'Home') { e.preventDefault(); resetView(); }

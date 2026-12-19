@@ -54,6 +54,12 @@ with sync_playwright() as pw:
             if width == 390:
                 assert canvas.bounding_box()["height"] > 300
                 page.screenshot(path=f"{output}/{route}-phone.png")
+                play.click()
+                page.wait_for_function("document.querySelector('.playback.active') && document.querySelector('.tl-scrub').valueAsNumber > 0")
+                play.click()
+                page.locator(".playback.active").wait_for(state="hidden")
+                page.locator(".tl-controls button:last-of-type").click()
+                page.wait_for_function("document.querySelector('.tl-scrub').valueAsNumber === 0")
             first_field = page.locator("#viewer-controls .field input").first
             toggle.click()
             first_field.wait_for(state="visible")
