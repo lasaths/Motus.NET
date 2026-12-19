@@ -248,7 +248,7 @@
 
   function drawFootprint(fp) {
     while (footprintRoot.children.length) footprintRoot.remove(footprintRoot.children[0]);
-    var edgeMat = new THREE.LineBasicMaterial({ color: ink('3d-detail') });
+    var edgeMat = new THREE.LineBasicMaterial({ color: ink('3d-link-line') });
     (fp.edges || []).forEach(function (e) {
       var ay = (e.ay != null) ? e.ay : 0.002;
       var by = (e.by != null) ? e.by : 0.002;
@@ -501,15 +501,18 @@
     setOpening(rNeg, rPos, 40);
     applyJoints([-90, -72, -80, -24, 0]);
 
-    view.addEventListener('mousedown', function (e) {
+    view.style.touchAction = 'none';
+    view.addEventListener('pointerdown', function (e) {
+      if (!e.isPrimary || e.button !== 0) return;
+      view.setPointerCapture(e.pointerId);
       dragging = true; lx = e.clientX; ly = e.clientY;
       view.classList.add('drag');
     });
-    window.addEventListener('mouseup', function () {
+    view.addEventListener('lostpointercapture', function () {
       dragging = false; view.classList.remove('drag');
     });
-    window.addEventListener('mousemove', function (e) {
-      if (!dragging) return;
+    view.addEventListener('pointermove', function (e) {
+      if (!dragging || !view.hasPointerCapture(e.pointerId)) return;
       var dx = e.clientX - lx, dy = e.clientY - ly;
       lx = e.clientX; ly = e.clientY;
       theta -= dx * 0.005;
@@ -634,6 +637,7 @@
       if (strutPool[0]) strutPool[0].visible = true;
     }
     if (typeof p.axesVisible === 'boolean') {
+      frameRoot.visible = p.axesVisible;
       axisGroups.forEach(function (g) { g.visible = p.axesVisible; });
     }
     if (p.hitParts && p.hitParts.length) showHits(p.hitParts);
