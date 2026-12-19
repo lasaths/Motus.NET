@@ -37,8 +37,8 @@ var tree = ur.Tree!;
 var fk = new TreeForwardKinematics(tree);
 var names = tree.Links.Select(l => l.Name).ToArray();
 var drivers = ur.JointNames.Append("robotiq_left_knuckle").ToArray();
-var order = tree.DriverJointIndices.Select(i => Array.IndexOf(drivers, tree.Joints[i].Name)).ToArray();
-if (order.Length != 7 || order.Any(i => i < 0)) throw new InvalidDataException("Unexpected drivers");
+var order = fk.BindDrivers(drivers);
+var driverValues = new double[order.Length];
 var toolIndex = tree.IndexOfLink("tool0");
 var left = tree.IndexOfLink("robotiq_left_finger_tip");
 var right = tree.IndexOfLink("robotiq_right_finger_tip");
@@ -50,7 +50,8 @@ var joints = new double[7];
 double Pose(double angle)
 {
     joints[6] = angle;
-    fk.ComputeLinkTransformsInto(order.Select(i => joints[i]).ToArray(), sample);
+    for (int i = 0; i < order.Length; i++) driverValues[i] = joints[order[i]];
+    fk.ComputeLinkTransformsInto(driverValues, sample);
     var a = sample[left];
     var b = sample[right];
     double d = 0;

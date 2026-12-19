@@ -27,7 +27,7 @@ internal static class CadCollision
             var indices = new int[m];
             for (int i = 0; i < m; i++) indices[i] = reader.ReadInt32();
             links.Add(new LinkCollisionGeometry(tree.IndexOfLink(name), name,
-                CollisionObject.Mesh(name, Frame.Identity, vertices, indices)));
+                CollisionObject.Mesh(name, Frame.Identity, vertices.ToList(), indices.ToList())));
         }
         if (links.Select(l => l.LinkIndex).Distinct().Count() != 10 || reader.BaseStream.Position != reader.BaseStream.Length)
             throw new InvalidDataException("Incomplete Robotiq CAD data");

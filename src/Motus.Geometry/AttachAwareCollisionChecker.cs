@@ -91,7 +91,7 @@ public sealed class AttachAwareCollisionChecker : ICollisionChecker
 
     // Rigid payloads share the same TCP, so their relative poses are configuration-independent.
     internal static bool PairsFree(IReadOnlyList<AttachedBody> bodies, CollisionScene scene,
-        Dictionary<int, BvhNode> cache, CollisionQueryScratch scratch)
+        Dictionary<int, BvhNode> cache, CollisionQueryScratch scratch, List<CollisionContact>? contacts = null)
     {
         for (int i = 0; i < bodies.Count; i++)
         for (int j = 0; j < i; j++)
@@ -103,7 +103,10 @@ public sealed class AttachAwareCollisionChecker : ICollisionChecker
             if (CollisionGeometry.Intersects(
                 CollisionGeometry.Transform(a.Geometry, Transforms.FromFrame(a.TcpLocalPose)),
                 CollisionGeometry.Transform(b.Geometry, Transforms.FromFrame(b.TcpLocalPose)), cache, scratch))
+            {
+                contacts?.Add(new CollisionContact(a.Name, b.Name, CollisionContactKind.Attached));
                 return false;
+            }
         }
         return true;
     }

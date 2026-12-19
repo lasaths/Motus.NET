@@ -22,8 +22,15 @@ public class TreeForwardKinematicsTests
         var mats = AllocMats(tree.Links.Count);
         var q = new double[] { 0.3, -0.5 };
 
+        // Use the same named-driver binding as the UR10e exporter and both Bamboo pages.
+        var reversed = tree.DriverJointIndices.Select(i => tree.Joints[i].Name).Reverse().ToArray();
+        var binding = treeFk.BindDrivers(reversed);
+        Assert.Equal(new[] { 1, 0 }, binding);
+        Assert.Throws<ArgumentException>(() => treeFk.BindDrivers(new[] { reversed[0] }));
+        Assert.Throws<ArgumentException>(() => treeFk.BindDrivers(new[] { reversed[0], reversed[0] }));
+        var hostQ = q.Reverse().ToArray();
         var serialM = serial.ComputeFlangeTransform(q);
-        treeFk.ComputeLinkTransformsInto(q, mats);
+        treeFk.ComputeLinkTransformsInto(binding.Select(i => hostQ[i]).ToArray(), mats);
         AssertMatClose(serialM, mats[tipIdx], 1e-9);
     }
 

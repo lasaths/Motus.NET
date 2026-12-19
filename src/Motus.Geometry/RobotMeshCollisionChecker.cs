@@ -362,7 +362,7 @@ public sealed class RobotMeshCollisionChecker : ICollisionChecker, ICollisionCon
         JointState state, CollisionScene scene, double[][] linkMats, List<CollisionContact>? sink, int max)
     {
         if (_attachEntries.Count == 0) return true;
-        if (!AttachAwareCollisionChecker.PairsFree(_attached, scene, _meshBvhCache, _scratch)) return false;
+        if (!AttachAwareCollisionChecker.PairsFree(_attached, scene, _meshBvhCache, _scratch, sink)) return false;
         var clear = true;
 
         var tcpM = _fk.ComputeTcpTransform(state.Positions, _base.Frame, _tool.Frame);
@@ -393,7 +393,8 @@ public sealed class RobotMeshCollisionChecker : ICollisionChecker, ICollisionCon
                 if (link.LinkIndex < 0 || link.LinkIndex >= linkMats.Length) continue;
                 if (scene.IsPairAllowed(entry.Geometry.Name, CollisionBodies.RobotLink(link.LinkIndex)) ||
                     scene.IsPairAllowed(CollisionBodies.Attached(body.Name), CollisionBodies.RobotLink(link.LinkIndex))) continue;
-                if (scene.IsPairAllowed(entry.Geometry.Name, link.Geometry.Name)) continue;
+                if (scene.IsPairAllowed(entry.Geometry.Name, link.Geometry.Name) ||
+                    scene.IsPairAllowed(CollisionBodies.Attached(body.Name), link.Geometry.Name)) continue;
                 var linkMat = Transforms.Multiply(_baseM, linkMats[link.LinkIndex]);
 
                 // The mesh pair routine already checks its posed AABBs. Mesh-local
