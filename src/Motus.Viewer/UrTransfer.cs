@@ -10,7 +10,8 @@ internal sealed class UrTransfer
 {
     internal const double Duration = 10;
     private const double StationX = 0.72, Offset = 0.38, Low = 0.26, Lift = 0.28;
-    private const double Closed = 0.35;
+    // The fixture's zero knuckle angle would over-open our illustrative pads.
+    private const double Open = 0.12, Closed = 0.35;
     private readonly TreeForwardKinematics _fk;
     private readonly double[][] _world;
     private readonly int[] _drivers;
@@ -73,7 +74,7 @@ internal sealed class UrTransfer
         }
         var y = Offset * (2 * Ease(4, 6) - 1);
         var height = Low + Lift * (1 - Ease(0, 1.4) + Ease(2.6, 4) - Ease(6, 7.4) + Ease(8.6, 10));
-        var grip = Closed * (Ease(1.4, 2.6) - Ease(7.4, 8.6));
+        var grip = Open + (Closed - Open) * (Ease(1.4, 2.6) - Ease(7.4, 8.6));
         Solve(y, height, grip);
         var held = time is >= 2.6 and < 7.4;
         var phase = time switch
@@ -87,6 +88,9 @@ internal sealed class UrTransfer
         double[] block = held
             ? new[] { tool[3], tool[7], tool[11] - Low + 0.0925 }
             : new[] { StationX, time < 2.6 ? -Offset : Offset, 0.0925 };
-        return new Frame(_world, block, phase, held, (int)Math.Round((TipSpan()-2*PadInset)*1000));
+        double gap = TipSpan() - 2*PadInset;
+        if (!double.IsFinite(gap) || gap < 0.06 - 1e-6 || gap > 0.085 || (held && Math.Abs(gap - 0.06) > 1e-6))
+            throw new InvalidOperationException("Gripper opening disagrees with the transfer.");
+        return new Frame(_world, block, phase, held, (int)Math.Round(gap*1000));
     }
 }

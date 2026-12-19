@@ -80,21 +80,21 @@ export function create(view, names, inset) {
         box(scene, dark, [.28,.28,.009], [.72,y,.0045]);
         mesh(scene, new T.RingGeometry(.094,.097,64), white, .72,y,.0502);
     }
-    scene.add(new T.HemisphereLight(0xfffaff, 0x88879c, .73));
+    scene.add(new T.HemisphereLight(0xfffaff, 0x88879c, .66));
     function light(color, power, x,y,z) {
         const lamp = new T.DirectionalLight(color, power);
         lamp.position.set(x,y,z);
         scene.add(lamp);
     }
-    light(0xfff4ea,.68, 1,-2,4);
-    light(0xe1e0ff,.45,-2,2,1);
+    light(0xfff4ea,.53, 1,-2,4);
+    light(0xe1e0ff,.35,-2,2,1);
 
     let yaw, elevation, scale, tracking = false;
     const target = new T.Vector3(), tool = new T.Vector3();
     function draw() {
         const w = view.clientWidth, h = view.clientHeight;
         if (!w || !h) return;
-        const radius = scale * (tracking ? .32 : .79);
+        const radius = scale * (tracking ? .27 : .755);
         camera.right = radius * Math.max(1,w/h);
         camera.left = -camera.right;
         camera.top = radius * Math.max(1,h/w);
@@ -110,7 +110,7 @@ export function create(view, names, inset) {
         camera.lookAt(target);
         renderer.render(scene,camera);
     }
-    function reset() { yaw = -.74; elevation = .42; scale = 1; draw(); }
+    function reset() { yaw = -1.08; elevation = .42; scale = 1; draw(); }
     const events = new AbortController();
     function on(type, fn) { view.addEventListener(type, fn, {signal:events.signal, passive:false}); }
     function zoom(factor) { scale = Math.min(2.5,Math.max(.22,scale*factor)); draw(); }
@@ -143,6 +143,7 @@ export function create(view, names, inset) {
         renderer.setSize(view.clientWidth,view.clientHeight);
         draw();
     });
+    renderer.setSize(view.clientWidth,view.clientHeight);
     reset();
     observer.observe(view);
     return {

@@ -46,6 +46,10 @@ with sync_playwright() as pw:
         assert page.evaluate("window.testCamera") == home, f"{route}: Home did not restore view"
         if route == "ur10e":
             phase = page.locator("#ur-phase")
+            gap = page.locator(".kpi .display")
+            assert gap.inner_text().strip().startswith("83")
+            page.get_by_role("button", name="Grasp", exact=True).click()
+            assert gap.inner_text().strip().startswith("60")
             page.get_by_role("button", name="Carry", exact=True).click()
             assert phase.inner_text() == "Transfer"
             assert page.locator("#ur-part").inner_text() == "Block held"
@@ -59,6 +63,7 @@ with sync_playwright() as pw:
             assert page.locator("#ur-part").inner_text() == "At destination"
             page.locator(".tl-controls button:last-of-type").click()
             assert page.locator("#ur-part").inner_text() == "At source"
+            assert gap.inner_text().strip().startswith("83")
             page.locator(".playback").click()
             page.wait_for_function("document.querySelector('#ur-phase').textContent === 'Placed'")
             assert page.locator("#ur-part").inner_text() == "At destination"
@@ -88,6 +93,7 @@ with sync_playwright() as pw:
             assert page.locator("#viewer-controls").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
             if width == 390:
                 page.screenshot(path=f"{output}/{route}-controls.png")
+            assert page.locator(".demo-links a").count() == 2
             toggle.click()
             first_field.wait_for(state="hidden")
         print(f"{route}: rendered, zoomed, reset and resized")
