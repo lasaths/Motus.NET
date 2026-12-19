@@ -114,7 +114,7 @@
         </div>
 
         <label class="check">
-            <input type="checkbox" checked="@_axesVisible" @onchange="OnAxesToggle" /> Joint axes
+            <input type="checkbox" checked="@_axesVisible" @onchange="OnAxesToggle" /> Joint and task axes
         </label>
         <p class="note">
             Drag the view to orbit. Moving a joint or gripper slider pauses playback and drives the arm from C#.
@@ -163,7 +163,7 @@
     private double _gR = 40;
     private int _hold;
     private string _label = "Home";
-    private bool _axesVisible = true;
+    private bool _axesVisible;
     private bool _collision;
     private IReadOnlyList<CollisionContact> _contacts = Array.Empty<CollisionContact>();
     private string _phase = "Home";

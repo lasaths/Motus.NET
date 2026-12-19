@@ -7,6 +7,7 @@ on:
     paths:
       - 'src/Motus.Viewer/**'
       - 'scripts/viewer-pages.py'
+      - 'scripts/viewer-smoke.py'
       - '.github/workflows/viewer-pages.yml'
   workflow_dispatch:
 
@@ -25,6 +26,20 @@ jobs:
         run: dotnet publish src/Motus.Viewer/Motus.Viewer.csproj -c Release -o "$RUNNER_TEMP/viewer" -p:PublishTrimmed=false
       - name: Prepare project routes and verify static assets
         run: python3 scripts/viewer-pages.py "$RUNNER_TEMP/viewer/wwwroot" "/${GITHUB_REPOSITORY#*/}/"
+      - name: Render both scenes and check camera controls
+        run: |
+          python3 -m pip install playwright==1.55.0
+          mkdir -p "$RUNNER_TEMP/site"
+          project="${GITHUB_REPOSITORY#*/}"
+          ln -s "$RUNNER_TEMP/viewer/wwwroot" "$RUNNER_TEMP/site/$project"
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory "$RUNNER_TEMP/site" > "$RUNNER_TEMP/http.log" 2>&1 &
+          trap 'kill $!' EXIT
+          python3 scripts/viewer-smoke.py "http://127.0.0.1:8765/$project" "$RUNNER_TEMP/previews"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: viewer-previews
+          path: ${{ runner.temp }}/previews
       - uses: actions/upload-pages-artifact@v4
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         with:

@@ -33,21 +33,25 @@
   var strutGeoTemplate = null;
   var strutNodeOffsets = [-0.09, 0, 0.09];
 
-  function metal(hex, rough, metalness) {
-    return new THREE.MeshStandardMaterial({ color: hex, roughness: rough, metalness: metalness });
+  // Three r128 writes directly to the display. Read the same sRGB tokens as the UI.
+  var style = getComputedStyle(document.documentElement);
+  function ink(name) {
+    var value = style.getPropertyValue('--andura-color-' + name).trim();
+    if (!value) throw new Error('Missing ANDURA colour: ' + name);
+    return value;
   }
-
+  function face(role) {
+    return new THREE.MeshLambertMaterial({ color: ink('3d-' + role) });
+  }
+  function contour(mesh, role) {
+    var lines = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry),
+      new THREE.LineBasicMaterial({ color: ink('3d-' + role) }));
+    mesh.add(lines);
+  }
   var mats = {
-    tube: metal(0x8b939a, 0.62, 0.28),
-    elbow: metal(0x646c74, 0.55, 0.38),
-    shoulder: metal(0x8e969e, 0.5, 0.42),
-    wrist: metal(0x525a62, 0.58, 0.32),
-    carriage: metal(0x4a525a, 0.6, 0.3),
-    jaw: metal(0x3c444c, 0.5, 0.4),
-    rail: metal(0xb7c0c8, 0.35, 0.55),
-    pole: new THREE.MeshStandardMaterial({ color: 0xc4a15a, roughness: 0.86, metalness: 0.02 }),
-    strut: new THREE.MeshStandardMaterial({ color: 0xd2b06a, roughness: 0.84, metalness: 0.02 }),
-    node: new THREE.MeshStandardMaterial({ color: 0x9a7840, roughness: 0.9, metalness: 0.02 })
+    pole: new THREE.MeshLambertMaterial({ color: 0x45454e }),
+    strut: new THREE.MeshLambertMaterial({ color: 0xd9a457 }),
+    node: face('edge')
   };
 
   function makeLabel(text, css) {
@@ -55,7 +59,7 @@
     c.width = 256; c.height = 128;
     var g = c.getContext('2d');
     g.clearRect(0, 0, 256, 128);
-    g.font = '600 64px sans-serif';
+    g.font = '600 64px "IBM Plex Mono", monospace';
     g.fillStyle = css;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -128,21 +132,65 @@
     strut.quaternion.set(pose[3], pose[4], pose[5], pose[6]);
   }
 
-  function partMaterial(name) {
-    if (/^L-grip body|^R-grip carriage/.test(name)) return mats.carriage;
-    if (/rail$/.test(name)) return mats.rail;
-    if (/jaw[-+]$/.test(name)) return mats.jaw;
-    if (/^link |^base tube|^neck/.test(name)) return mats.tube;
-    if (name === 'θ1' || name === 'θ5') return mats.wrist;
-    if (name === 'θ3') return mats.shoulder;
-    return mats.elbow;
+  // Studio finish for the URDF boxes. Only shading normals roll over at
+  // the edges. Silhouettes, depth and the collision meshes remain exact.
+  function partMaterial(part) {
+    var colour = /^R-grip|^θ5$/.test(part.name) ? 0xf366a0 :
+      /^θ/.test(part.name) ? 0xa78cd9 : 0xe9e7e2;
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        pigment: { value: new THREE.Color(colour) },
+        halfSize: { value: new THREE.Vector3().fromArray(part.size).multiplyScalar(0.5) }
+      },
+      vertexShader: `
+        varying vec3 localPosition;
+        void main() {
+          localPosition = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `
+        uniform vec3 pigment, halfSize;
+        uniform mat3 normalMatrix;
+        varying vec3 localPosition;
+        void main() {
+          vec3 innerSize = halfSize - min(vec3(0.0055), halfSize * 0.7);
+          vec3 offset = localPosition - clamp(localPosition, -innerSize, innerSize);
+          vec3 n = normalize(normalMatrix * offset);
+          // Broad key, cool bounce and a soft rim, in camera space.
+          float key = max(0.0, dot(n, normalize(vec3(-0.45, 0.84, 0.58))));
+          float fill = max(0.0, dot(n, normalize(vec3(0.85, 0.2, 0.42))));
+          float rim = pow(1.0 - abs(n.z), 3.0);
+          vec3 light = vec3(0.46, 0.45, 0.51)
+                     + key * vec3(0.56, 0.54, 0.50)
+                     + fill * vec3(0.19, 0.18, 0.22);
+          vec3 matte = pigment * light + vec3(0.12 * rim + 0.07 * key * key);
+          // Fine object-space grain stays attached to each moving part.
+          vec3 grain = fract(floor(localPosition * 1700.0) * vec3(0.1031, 0.1030, 0.0973));
+          grain += dot(grain, grain.yxz + 33.33);
+          float speckle = fract((grain.x + grain.y) * grain.z) - 0.5;
+          gl_FragColor = vec4(matte + 0.035 * speckle, 1.0);
+        }`
+    });
+  }
+
+  function frameCamera(aspect) {
+    // Match the former 34 degree lens at the target. Preserve width on narrow screens.
+    var half = dist * Math.tan(17 * DEG);
+    camera.right = half * Math.max(1, aspect);
+    camera.left = -camera.right;
+    camera.top = half * Math.max(1, 1 / aspect);
+    camera.bottom = -camera.top;
+    camera.updateProjectionMatrix();
   }
 
   function updateCamera() {
+    frameCamera(view.clientWidth / (view.clientHeight || 1) || 1);
+    // Keep clipping planes outside the work cell even at maximum zoom.
+    var eye = 4;
     camera.position.set(
-      look.x + dist * Math.sin(phi) * Math.sin(theta),
-      look.y + dist * Math.cos(phi),
-      look.z + dist * Math.sin(phi) * Math.cos(theta)
+      look.x + eye * Math.sin(phi) * Math.sin(theta),
+      look.y + eye * Math.cos(phi),
+      look.z + eye * Math.sin(phi) * Math.cos(theta)
     );
     camera.lookAt(look);
   }
@@ -159,8 +207,7 @@
     if (!view || !renderer) return;
     var w = view.clientWidth, h = view.clientHeight;
     if (w < 1 || h < 1) return;
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    frameCamera(w / h);
     renderer.setSize(w, h);
   }
 
@@ -170,7 +217,7 @@
     var g = c.getContext('2d');
     g.clearRect(0, 0, 512, 128);
     g.font = '500 54px "IBM Plex Mono", monospace';
-    g.fillStyle = '#DADADD'; // ANDURA color.text
+    g.fillStyle = ink('text'); // ANDURA color.text
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     var tw = g.measureText(text).width;
@@ -189,7 +236,7 @@
     return spr;
   }
 
-  var HIT_COLOR = 0xF45536; // ANDURA color.emergency (Motus hit = P1)
+  var HIT_COLOR = new THREE.Color(ink('emergency')).getHex(); // ANDURA color.emergency (Motus hit = P1)
   function clearTints() {
     Object.keys(colliderByName).forEach(function (name) {
       var meshes = colliderByName[name];
@@ -211,10 +258,10 @@
       for (var m = 0; m < meshes.length; m++) {
         var mesh = meshes[m];
         if (!mesh.userData.baseMat) mesh.userData.baseMat = mesh.material;
-        var mat = mesh.userData.baseMat.clone();
-        mat.color.setHex(HIT_COLOR);
-        if (mat.emissive) mat.emissive.setHex(0x5a1008);
-        mesh.material = mat;
+        if (!mesh.userData.hitMat) {
+          mesh.userData.hitMat = new THREE.MeshBasicMaterial({ color: HIT_COLOR });
+        }
+        mesh.material = mesh.userData.hitMat;
       }
     }
   }
@@ -232,7 +279,7 @@
 
   function drawFootprint(fp) {
     while (footprintRoot.children.length) footprintRoot.remove(footprintRoot.children[0]);
-    var edgeMat = new THREE.LineBasicMaterial({ color: 0xd7c392 });
+    var edgeMat = new THREE.LineBasicMaterial({ color: ink('3d-link-line') });
     (fp.edges || []).forEach(function (e) {
       var ay = (e.ay != null) ? e.ay : 0.002;
       var by = (e.by != null) ? e.by : 0.002;
@@ -246,7 +293,7 @@
       var ny = (n.y != null) ? n.y : 0.006;
       var dot = new THREE.Mesh(
         new THREE.SphereGeometry(0.006, 12, 10),
-        new THREE.MeshBasicMaterial({ color: 0xe8d5a3 })
+        new THREE.MeshBasicMaterial({ color: ink('3d-joint-line') })
       );
       dot.position.set(n.x, ny, n.z);
       footprintRoot.add(dot);
@@ -271,22 +318,19 @@
 
     renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setClearColor(0x090A0C, 1); // ANDURA color.surface (3D viewport)
+    renderer.setClearColor(ink('void'), 1);
     view.appendChild(renderer.domElement);
 
     scene = new THREE.Scene();
-    camera = new THREE.PerspectiveCamera(34, 1, 0.01, 30);
+    camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 30);
     look = new THREE.Vector3(0, 0.20, 0.09);
-    theta = 0.62; phi = 1.12; dist = 1.12;
+    theta = 30 * DEG; phi = 60 * DEG; dist = 1.12;
     updateCamera();
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.38));
-    var key = new THREE.DirectionalLight(0xffffff, 1.05);
-    key.position.set(0.6, 1.2, 0.7);
+    scene.add(new THREE.AmbientLight(ink('text'), 0.86));
+    var key = new THREE.DirectionalLight(ink('text'), 0.85);
+    key.position.set(-0.6, 1.2, 0.7);
     scene.add(key);
-    var fill = new THREE.DirectionalLight(0xc8d0e0, 0.38);
-    fill.position.set(-0.7, 0.4, -0.4);
-    scene.add(fill);
 
     if (cell.ground.pads && cell.ground.pads.length) {
       var padGroup = [];
@@ -294,7 +338,7 @@
         var hx = pad.halfX || pad.half, hz = pad.halfZ || pad.half;
         var g = new THREE.Mesh(
           new THREE.PlaneGeometry(hx * 2, hz * 2),
-          new THREE.MeshStandardMaterial({ color: 0x070707, roughness: 1, metalness: 0 })
+          face('face-2')
         );
         g.rotation.x = -Math.PI / 2;
         g.position.set(pad.x, 0, pad.z);
@@ -307,7 +351,7 @@
     } else {
       var ground = new THREE.Mesh(
         new THREE.PlaneGeometry(cell.ground.size, cell.ground.size),
-        new THREE.MeshStandardMaterial({ color: 0x070707, roughness: 1, metalness: 0 })
+        new THREE.MeshBasicMaterial({ color: ink('void') })
       );
       ground.rotation.x = -Math.PI / 2;
       scene.add(ground);
@@ -315,13 +359,31 @@
       groundMesh = ground;
     }
 
-    var grid = new THREE.GridHelper(1.4, 14, 0x3C3D41, 0x202125) // ANDURA color.line / color.3d.element;
-    grid.position.y = 0.0006;
-    scene.add(grid);
+    // Clip each 100 mm subdivision to its pad. Never draw a floor over the void.
+    var vertices = [];
+    function floorGrid(x, z, hx, hz) {
+      var step = 0.1;
+      for (var i = Math.ceil((x - hx) / step); i * step <= x + hx; i++)
+        vertices.push(i * step, 0.0006, z - hz, i * step, 0.0006, z + hz);
+      for (var j = Math.ceil((z - hz) / step); j * step <= z + hz; j++)
+        vertices.push(x - hx, 0.0006, j * step, x + hx, 0.0006, j * step);
+    }
+    if (cell.ground.pads && cell.ground.pads.length) {
+      cell.ground.pads.forEach(function (pad) {
+        floorGrid(pad.x, pad.z, pad.halfX || pad.half, pad.halfZ || pad.half);
+      });
+    } else {
+      floorGrid(0, 0, cell.ground.size / 2, cell.ground.size / 2);
+    }
+    var grid = new THREE.BufferGeometry();
+    grid.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+    scene.add(new THREE.LineSegments(grid, new THREE.LineBasicMaterial({
+      color: ink('line'), opacity: cell.ground.pads && cell.ground.pads.length ? 0.22 : 0, transparent: true, depthWrite: false
+    })));
 
     var ring = new THREE.Mesh(
       new THREE.RingGeometry(0.020, 0.025, 64),
-      new THREE.MeshBasicMaterial({ color: 0xd7c392, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ color: ink('3d-detail'), side: THREE.DoubleSide })
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(PLACE.x, 0.0016, PLACE.z);
@@ -367,7 +429,8 @@
     // /bamboo-truss pit (walls + floor) and node connectors (hubs) — exactly the Motus boxes.
     (cell.pit || []).forEach(function (b) {
       var m = new THREE.Mesh(new THREE.BoxGeometry(b.halfX * 2, b.halfY * 2, b.halfZ * 2),
-        new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.95 }));
+        face('face-1'));
+      contour(m, 'joint');
       m.position.set(b.x, b.y, b.z);
       scene.add(m);
       registerCollider(b.name, [m]);
@@ -375,7 +438,8 @@
     hubMeshes = {};
     (cell.hubs || []).forEach(function (h) {
       var m = new THREE.Mesh(new THREE.BoxGeometry(h.half * 2, h.half * 2, h.half * 2),
-        new THREE.MeshStandardMaterial({ color: 0xc8c8c8, roughness: 0.5 }));
+        face('detail'));
+      contour(m, 'joint-line');
       m.position.set(h.x, h.y, h.z);
       m.visible = !!h.fixed;
       scene.add(m);
@@ -389,7 +453,7 @@
     anchorMarkers = [];
     for (var ai = 0; ai < 2; ai++) {
       var ring = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.0035, 10, 48),
-        new THREE.MeshBasicMaterial({ color: 0xDADADD, depthTest: false, transparent: true, opacity: 0.9 }));
+        new THREE.MeshBasicMaterial({ color: ink('text'), depthTest: false, transparent: true, opacity: 0.9 }));
       ring.renderOrder = 4;
       ring.visible = false;
       anchorGroup.add(ring);
@@ -400,20 +464,20 @@
     mount.position.set(0, POLE_Y, 0);
     mount.rotation.y = Math.PI / 2;
     scene.add(mount);
-    mount.add(track(axisX(0x3ddc6a, '#3ddc6a', 'L-grip')));
+    mount.add(track(axisX(ink('3d-link-line'), ink('text'), 'L-grip')));
 
     j1 = new THREE.Group(); j1.position.y = -SEG[0]; mount.add(j1);
-    j1.add(track(axisY(0x33e0e0, '#33e0e0', 'θ1')));
+    j1.add(track(axisY(ink('3d-link-line'), ink('text'), 'θ1')));
     j2 = new THREE.Group(); j2.position.y = -SEG[1]; j1.add(j2);
-    j2.add(track(axisX(0xff8800, '#ff8800', 'θ2')));
+    j2.add(track(axisX(ink('3d-link-line'), ink('text'), 'θ2')));
     j3 = new THREE.Group(); j3.position.y = -SEG[2]; j2.add(j3);
-    j3.add(track(axisX(0xffffff, '#ffffff', 'θ3')));
+    j3.add(track(axisX(ink('3d-link-line'), ink('text'), 'θ3')));
     j4 = new THREE.Group(); j4.position.y = -SEG[3]; j3.add(j4);
-    j4.add(track(axisX(0xff8800, '#ff8800', 'θ4')));
+    j4.add(track(axisX(ink('3d-link-line'), ink('text'), 'θ4')));
     j5 = new THREE.Group(); j5.position.y = -SEG[4]; j4.add(j5);
-    j5.add(track(axisY(0x33e0e0, '#33e0e0', 'θ5')));
+    j5.add(track(axisY(ink('3d-link-line'), ink('text'), 'θ5')));
     jaw = new THREE.Group(); jaw.position.y = -SEG[5]; j5.add(jaw);
-    jaw.add(track(axisX(0x3ddc6a, '#3ddc6a', 'R-grip')));
+    jaw.add(track(axisX(ink('3d-link-line'), ink('text'), 'R-grip')));
 
     // Arm boxes straight from the URDF <collision> entries Motus.NET checks (link frame == group frame).
     var linkGroup = { mount: mount, link_1: j1, link_2: j2, link_3: j3, link_4: j4, link_5: j5 };
@@ -421,7 +485,7 @@
     cell.parts.forEach(function (p) {
       var parent = linkGroup[p.link];
       if (!parent) return;
-      var mesh = new THREE.Mesh(new THREE.BoxGeometry(p.size[0], p.size[1], p.size[2]), partMaterial(p.name));
+      var mesh = new THREE.Mesh(new THREE.BoxGeometry(p.size[0], p.size[1], p.size[2]), partMaterial(p));
       mesh.position.set(p.pos[0], p.pos[1], p.pos[2]);
       parent.add(mesh);
       registerCollider(p.name, [mesh]);
@@ -467,15 +531,18 @@
     setOpening(rNeg, rPos, 40);
     applyJoints([-90, -72, -80, -24, 0]);
 
-    view.addEventListener('mousedown', function (e) {
+    view.style.touchAction = 'none';
+    view.addEventListener('pointerdown', function (e) {
+      if (!e.isPrimary || e.button !== 0) return;
+      view.setPointerCapture(e.pointerId);
       dragging = true; lx = e.clientX; ly = e.clientY;
       view.classList.add('drag');
     });
-    window.addEventListener('mouseup', function () {
+    view.addEventListener('lostpointercapture', function () {
       dragging = false; view.classList.remove('drag');
     });
-    window.addEventListener('mousemove', function (e) {
-      if (!dragging) return;
+    view.addEventListener('pointermove', function (e) {
+      if (!dragging || !view.hasPointerCapture(e.pointerId)) return;
       var dx = e.clientX - lx, dy = e.clientY - ly;
       lx = e.clientX; ly = e.clientY;
       theta -= dx * 0.005;
@@ -488,6 +555,20 @@
       updateCamera();
     }, { passive: false });
 
+    var home = { theta: theta, phi: phi, dist: dist, look: look.clone() };
+    function resetView() {
+      theta = home.theta; phi = home.phi; dist = home.dist;
+      look.copy(home.look);
+      updateCamera();
+    }
+    view.addEventListener('dblclick', resetView);
+    view.tabIndex = 0;
+    view.title = 'Orthographic · Drag to orbit · Scroll to zoom · Double-click or Home to reset';
+    view.setAttribute('aria-label', view.title);
+    view.addEventListener('keydown', function (e) {
+      if (e.key === 'Home') { e.preventDefault(); resetView(); }
+    });
+    new ResizeObserver(resize).observe(view);
     window.addEventListener('resize', resize);
     resize();
 
@@ -532,7 +613,7 @@
         var ax = new THREE.Vector3(a.axis[0], a.axis[1], a.axis[2]).normalize();
         m.ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), ax);
         // ANDURA: clamped = color.text (normal state, no hue); cane in hand = color.ultramarine (selection/commanded).
-        m.ring.material.color.setHex(a.held ? 0x3A3CFF : 0xDADADD);
+        m.ring.material.color.set(ink(a.held ? 'ultramarine' : 'text'));
         var text = a.held ? a.gripper + ' holds cane' : a.gripper + ' clamped on ' + a.on + (a.isBase ? ' (base)' : '');
         if (text !== m.text) {
           if (m.label) scene.remove(m.label);
@@ -586,6 +667,7 @@
       if (strutPool[0]) strutPool[0].visible = true;
     }
     if (typeof p.axesVisible === 'boolean') {
+      frameRoot.visible = p.axesVisible;
       axisGroups.forEach(function (g) { g.visible = p.axesVisible; });
     }
     if (p.hitParts && p.hitParts.length) showHits(p.hitParts);

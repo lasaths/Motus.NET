@@ -56,7 +56,7 @@
     <main class="main">
         <div class="viewport-wrap viewport">
             <div id="viewport"></div>
-            <div class="legend label">DRAG TO ORBIT · <span class="text">RING</span> CLAMPED · <span class="accent">RING</span> CANE IN HAND@(IsStop ? " · " : "")@if (IsStop) {<span class="em">RED</span><span> MOTUS HIT</span>}</div>
+            <div class="legend label">ORTHO · HOME TO RESET · <span class="text">RING</span> CLAMPED · <span class="accent">RING</span> CANE IN HAND@(IsStop ? " · " : "")@if (IsStop) {<span class="em">RED</span><span> MOTUS HIT</span>}</div>
         </div>
 
         <aside class="controls col">
@@ -208,7 +208,7 @@
             </details>
 
             <label class="check hit label">
-                <input type="checkbox" checked="@_axesVisible" @onchange="OnAxesToggle" /> JOINT AXES
+                <input type="checkbox" checked="@_axesVisible" @onchange="OnAxesToggle" /> JOINT AND TASK AXES
             </label>
 
             <details class="sect">
@@ -275,7 +275,7 @@
     private double _gR = 40;
     private int _hold;
     private string _label = "Home";
-    private bool _axesVisible = true;
+    private bool _axesVisible;
     private bool _collision;
     private IReadOnlyList<CollisionContact> _contacts = Array.Empty<CollisionContact>();
     private string _phase = "Home";
