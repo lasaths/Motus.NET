@@ -49,6 +49,11 @@ def bake(folder, urdf):
                     for prim in obj.primitives():
                         if hasattr(prim, "triangleset"):
                             prim = prim.triangleset()
+                        # CAD edge overlays have two indices per line, not triangle faces.
+                        if prim.vertex_index.shape[-1] == 2:
+                            continue
+                        if prim.vertex_index.shape[-1] != 3:
+                            raise ValueError(f"Unsupported primitive on {name}")
                         vertices.append(prim.vertex[prim.vertex_index].reshape(-1, 3))
                 xyz = np.vstack(vertices) * (doc.assetInfo.unitmeter or 1)
                 xyz = xyz * np.fromstring(mesh.get("scale", "1 1 1"), sep=" ")

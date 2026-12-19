@@ -2,11 +2,16 @@
 
 ### [UR10e pick and place](https://lasaths.github.io/Motus.NET/ur10e/)
 
-Open /ur10e locally. Press Play for a ten-second transfer or use Grasp, Carry and Place to inspect the handoff. On phones open Controls to follow the gripper or set replay speed.
+Use Play or jump to Grasp, Carry and Place. On phones, open Controls to follow the gripper.
 
-The embedded [meshless fixture](../../tests/fixtures/ur10e_robotiq/NOTICE.md) supplies the six arm joints and the Robotiq 2F-85 mimic graph. UrTransfer solves a single downward-tool path using the fixture's nominal wrist offsets and a two-link triangle. Motus TreeForwardKinematics computes the link transforms and checks the requested tool pose. Three.js draws simplified housings. The visual pads close on a 60 mm block. The block follows the tool only during the lift, transfer and lowering phases.
+### How the replay is produced
 
-This is an illustrative kinematic replay with no collision, force, dynamics or hardware validation. It does not send robot commands.
+1. [viewer-cad.py](../../scripts/viewer-cad.py) reads the [pinned Motus.Grasshopper assembly](https://github.com/lasaths/Motus.Grasshopper/tree/dead2f1f6f308827c8972c318046f0d6db15f8a4/resources/robots/ur10e_robotiq). It applies COLLADA scene transforms, unit conversion and URDF visual origins once, then stores indexed triangles in each link's local frame.
+2. [ViewerPlan](../../tools/ViewerPlan/Program.cs) loads the same URDF through Motus.Presets. Motus.Geometry expands a PickPlaceCycle into Cartesian linear moves, jaw commands and attach/detach events. IndustrialMotionPlanner checks the path against the block and both stations. The six moving arm links use STL collision geometry. The gripper uses a single box envelope. Only gripper contact with the workpiece and carried block contact with its supports are permitted explicitly.
+3. At each trajectory sample and between widely spaced samples, Motus TreeForwardKinematics evaluates the arm and mimic joints. The exporter solves for the knuckle angle using fingertip separation and the inner faces of the CAD pads. The part follows the TCP during the attachment interval and stays at the release pose afterwards.
+4. The browser selects a timestamped frame. Three.js draws the link matrices and part position. Scrubbing uses the same frames as playback. The controls read event times from the generated plan.
+
+This is sampled collision checking for a fixed demo. It does not validate continuous clearance, individual finger contact forces, payload capacity or hardware safety. The viewer sends no robot commands.
 
 ### Bamboo viewers
 
@@ -34,7 +39,7 @@ Browser (WebAssembly)
 └── Three.js (js/viewer.js)              # draw only, from the cell description C# hands it
 ```
 
-**Key principle:** Three.js only draws. Joint angles, gripper openings, the strut
+**Key principle:** Three.js only draws. Absolute link matrices, gripper plate offsets, the strut
 pose (Motus FK), task frames, and collision status are computed in C# and pushed via
 `initThreeJs(cell)` / `setBambooPose` / `setBambooFrames`. There is no JS collision code.
 
@@ -96,6 +101,9 @@ Known colliding nudge: pick `grasp` = **−1.5 mm** (default neck↔strut cleara
 ## Run
 
 ```bash
+# From repository root, with the .NET 9 SDK and Python in a virtual environment
+python3 -m pip install numpy==2.2.6 pycollada==0.9.2
+python3 scripts/viewer-cad.py
 cd src/Motus.Viewer
 dotnet run --urls http://127.0.0.1:5268
 ```
