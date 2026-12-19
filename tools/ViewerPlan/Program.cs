@@ -6,15 +6,16 @@ using Motus.Presets;
 var ur = UrdfRobotLoader.Load(args[0]);
 var links = ur.CollisionModel?.Links ?? throw new InvalidDataException("Missing arm collision meshes");
 if (links.Count != 6) throw new InvalidDataException("Incomplete UR10e collision geometry");
-var tool = CollisionObject.Box("gripper", new Frame(0, 0, .095), .18, .10, .19);
+// Motus boxes take half-extents. Export the corresponding full sizes for Three.js.
+var tool = CollisionObject.Box("gripper", new Frame(0, 0, .095), .09, .05, .095);
 var robot = new RobotModel(ur.Preset, new RobotCollisionModel(links, tool), ur.JointNames);
 var start = new JointState(new double[] {
     -.70119853432, -1.37730962976, 1.59854280480, -1.79202950184, -Math.PI/2, -.70119853432
 });
 CartesianPose Target(double y) => new(new Frame(.72, y, .26, 0, -Math.Sqrt(.5), Math.Sqrt(.5), 0));
 CollisionObject Station(string name, double y) =>
-    CollisionObject.Box(name, new Frame(.72, y, .025), .26, .26, .05);
-var block = CollisionObject.Box("block", new Frame(.72, -.38, .0925), .06, .06, .085);
+    CollisionObject.Box(name, new Frame(.72, y, .025), .13, .13, .025);
+var block = CollisionObject.Box("block", new Frame(.72, -.38, .0925), .03, .03, .0425);
 var scene = new CollisionScene(new[] { block, Station("source", -.38), Station("destination", .38) },
     new[] { (CollisionBodies.Attached("block"), "source"), (CollisionBodies.Attached("block"), "destination") });
 EndEffectorState Width(double metres) => new(new Dictionary<string, double> { ["width"] = metres });
@@ -101,6 +102,10 @@ for (int i = 0; i < points.Length; i++)
     }
 }
 File.WriteAllText(args[1], JsonSerializer.Serialize(new {
+    Boxes = scene.Objects.Select(o => new {
+        Name = o.Name, Size = new[] { 2*o.ExtentX, 2*o.ExtentY, 2*o.ExtentZ },
+        Position = new[] { o.Pose.X, o.Pose.Y, o.Pose.Z }
+    }),
     Frames = frames, Grasp = span.StartSeconds, Place = span.EndSeconds, Carry = carry, Names = names
 }));
 

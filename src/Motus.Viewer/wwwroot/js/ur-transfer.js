@@ -1,4 +1,4 @@
-export async function create(view, names) {
+export async function create(view, names, boxes) {
     const read = async file => {
         const response = await fetch(new URL('ur10e-data/' + file, document.baseURI));
         if (!response.ok) throw new Error('Missing UR10e asset ' + file);
@@ -50,11 +50,12 @@ export async function create(view, names) {
     }
     if (offset !== data.byteLength || parts.length !== 17) throw new Error('Invalid CAD assembly');
     view.dataset.cadLinks = String(parts.length);
-    const block = box(scene, gold, [.06,.06,.085], [.72,-.38,.0925]);
-    for (const y of [-.38,.38]) {
-        box(scene, grey, [.26,.26,.05], [.72,y,.025]);
-        box(scene, dark, [.28,.28,.009], [.72,y,.0045]);
-        mesh(scene, new T.RingGeometry(.094,.097,64), white, .72,y,.0502);
+    const objects = new Map(boxes.map(b => [b.name,
+        box(scene, b.name === 'block' ? gold : grey, b.size, b.position)]));
+    const block = objects.get('block');
+    for (const b of boxes.filter(b => b.name !== 'block')) {
+        const [x,y,z] = b.position;
+        mesh(scene, new T.RingGeometry(.094,.097,64), white, x,y,z+b.size[2]/2+.0002);
     }
     scene.add(new T.HemisphereLight(0xfffaff, 0x88879c, .66));
     function light(color, power, x,y,z) {

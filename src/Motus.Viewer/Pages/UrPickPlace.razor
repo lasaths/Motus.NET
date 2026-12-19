@@ -97,7 +97,7 @@
                 ?? throw new InvalidDataException("Missing Motus trajectory."));
             _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/ur-transfer.js");
             if (_disposed) { await _module.DisposeAsync(); return; }
-            _scene = await _module.InvokeAsync<IJSObjectReference>("create", _view, _model.Names);
+            _scene = await _module.InvokeAsync<IJSObjectReference>("create", _view, _model.Names, _model.Plan.Boxes);
             await Draw();
         }
         catch (Exception ex) { _error = ex.Message; _frame = null; }
