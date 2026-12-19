@@ -23,9 +23,9 @@ var program = PickPlaceCycle.Expand(Target(-.38), Target(.38), .28, open, Width(
     setDurationSeconds: 1.2, options: new PickPlaceOptions { TouchBodies = new[] { "gripper" } });
 var result = new IndustrialMotionPlanner(ur.Preset, ur.Chain).Plan(
     new MotionProgramRequest(robot, start, program, new PlanningOptions {
-        CollisionScene = scene, CollisionChecker = CollisionCheckerFactory.Create(robot, ur.Chain),
+        CollisionScene = scene, CollisionChecker = new DiagnosticChecker(new RobotMeshCollisionChecker(robot, ur.Chain)),
         TimeStepSeconds = .02
-    }) { InitialToolState = open });
+    }) { InitialToolState = open, ReportProgress = progress => Console.WriteLine($"Stage {progress}") });
 if (!result.Success) throw new InvalidOperationException(string.Join("; ", result.Errors));
 var path = result.Trajectory!;
 var span = path.AttachSpans.Single();
@@ -103,3 +103,17 @@ for (int i = 0; i < points.Length; i++)
 File.WriteAllText(args[1], JsonSerializer.Serialize(new {
     Frames = frames, Grasp = span.StartSeconds, Place = span.EndSeconds, Carry = carry, Names = names
 }));
+
+sealed class DiagnosticChecker(RobotMeshCollisionChecker inner) : ICollisionChecker
+{
+    public bool IsCollisionFree(JointState state, CollisionScene scene)
+    {
+        if (inner.IsCollisionFree(state, scene)) return true;
+        foreach (var hit in inner.FindContacts(state, scene))
+            Console.WriteLine($"Contact {hit.BodyA} / {hit.BodyB}");
+        return false;
+    }
+
+    public bool SegmentCollisionFree(JointState from, JointState to, CollisionScene scene, double stepRadians) =>
+        inner.SegmentCollisionFree(from, to, scene, stepRadians);
+}
