@@ -122,7 +122,7 @@
                             </div>
                             <div class="field">
                                 <span>jaw</span>
-                                <input type="number" step="1" value="@task.JawMm" @oninput="e => OnJawMm(index, e)" />
+                                <input type="number" value="@task.JawMm" readonly title="Defined by the truss planner" />
                                 <em>mm</em>
                             </div>
                             @if (task.Identity == "walk")
@@ -142,7 +142,7 @@
                                 var pname = plane.Name;
                                 <div class="field">
                                     <span class="trunc" title="@pname">@pname</span>
-                                    <input type="number" step="0.5" title="Nudge @pname along world Y, millimetres"
+                                    <input type="number" step="0.5" readonly="@(task.Identity != "walk")" title="Planner target Y offset, millimetres"
                                            value="@plane.YMm"
                                            @oninput="e => OnPlaneYMm(index, pname, e)" />
                                     <em>mm</em>
@@ -231,7 +231,7 @@
 
     <footer class="timeline foot" data-motus="@_motusState">
         <div class="tl-controls">
-            <button type="button" class="btn hit playback @(_isPlaying ? "active" : "")" disabled="@(!IsRobotReady)" @onclick="TogglePlay">
+            <button type="button" class="btn hit playback @(_isPlaying ? "active" : "")" disabled="@(!CanPlay)" @onclick="TogglePlay">
                 @(_isPlaying ? "PAUSE" : "PLAY")
             </button>
             <button type="button" class="btn hit" disabled="@(!IsRobotReady)" @onclick="ResetAll">RESET</button>
@@ -255,7 +255,7 @@
             <div class="tl-track">
                 <div class="tl-fill" style="width:@((_t * 100).ToString("F3", System.Globalization.CultureInfo.InvariantCulture))%"></div>
                 <input type="range" class="tl-scrub hit" min="0" max="1000" step="1" value="@_scrub"
-                       disabled="@(!IsRobotReady)" @oninput="OnScrub" aria-label="Motion" />
+                       disabled="@(!CanPlay)" @oninput="OnScrub" aria-label="Motion" />
             </div>
         </div>
         <span class="estop label">E-STOP: PHYSICAL ONLY</span>
@@ -297,8 +297,8 @@
     private bool _threeReady;
     private CancellationTokenSource? _playCts;
 
-    /// <summary>Plain-text status for automation / screenshots: clear | stopped | manual-hit.</summary>
-    private string _motusState = "clear";
+    private string _motusState = "unplanned";
+    private bool CanPlay => IsRobotReady && _trussScan is not null && string.IsNullOrEmpty(_motionError);
 
     private bool IsRobotReady =>
         _robotReady && _qDeg.Length >= 5 && _threeReady;
@@ -348,7 +348,7 @@
         StateHasChanged();
         await Task.Delay(1);
         await RefreshMotionAsync(apply: true);
-        _robotReady = true;
+        _robotReady = _cell is not null && _threeReady;
         if (string.IsNullOrEmpty(_motionError))
             _phase = _keys.Count > 0 ? BambooIcdMotion.Sample(_keys, 0).Label : "Home";
         StateHasChanged();
@@ -377,8 +377,14 @@
         }
     }
 
+    private int _revision;
+
     private async Task RefreshMotionAsync(bool apply)
     {
+        int revision = ++_revision;
+        _scanCts?.Cancel();
+        _trussScan = null;
+        _motusState = "planning";
         // Same Motus cell the 0.5° Play scan uses — required under WASM (planner cannot LoadFile).
         if (_cell is not null)
         {
@@ -386,12 +392,14 @@
             BambooTrussMotion.UseCell(_cell);
             if (retryDefaults) _tasks = BambooTrussMotion.ShippedTasks();
         }
-        var built = await BambooTrussMotion.BuildAsync(_tasks, async memberId =>
+        var built = await BambooTrussMotion.BuildAsync(_tasks.Select(CopyTask).ToList(), async memberId =>
         {
+            if (revision != _revision) return;
             _phase = $"Planning {memberId}…";
             await InvokeAsync(StateHasChanged);
             await Task.Delay(1);
         }, useCache: true);
+        if (revision != _revision) return;
         _motionError = built.Error;
         _planNotes = built.Notes.ToList();
         if (built.Grips.Count > 0)
@@ -406,7 +414,7 @@
         _scanCts?.Cancel();
         _trussScan = null;
         _motusNote = "";
-        if (_cell is not null)
+        if (_cell is not null && string.IsNullOrEmpty(_motionError))
         {
             _trussScan = new BambooTrussScan(_cell, _keys, _cycles, BambooTrussLayout.Members, _gL);
             if (_trussScan.TrackMiss is { } miss) _motusNote = $"Motus: {miss} — strut stays on the ground.";
@@ -486,14 +494,21 @@
         {
             _contacts = Array.Empty<CollisionContact>();
             _collision = false;
-            _motusState = "clear";
+            _motusState = !string.IsNullOrEmpty(_motionError) ? "invalid" : _trussScan is null ? "unplanned" : "clear";
             _phase = string.IsNullOrEmpty(_motionError) ? sample.Label : _motionError;
         }
     }
 
     private void RunManualCollision()
     {
-        if (_cell is null || _trussScan is null) { _collision = false; return; }
+        if (_cell is null || _trussScan is null || !string.IsNullOrEmpty(_motionError))
+        {
+            _contacts = Array.Empty<CollisionContact>();
+            _collision = false;
+            _motusState = string.IsNullOrEmpty(_motionError) ? "unplanned" : "invalid";
+            _phase = _motionError;
+            return;
+        }
         // Manual sliders move the joints about the plan's clamped base at this time (the base never floats).
         _contacts = _trussScan.ContactsAt(_t, _qDeg, _gR, _gL, _hold);
         _collision = _contacts.Count > 0;
@@ -614,7 +629,7 @@
     /// <summary>Timeline: clicking a task block jumps to its start (Motus stops still apply via ApplyTask).</summary>
     private async Task JumpTo(double t)
     {
-        if (!IsRobotReady) return;
+        if (!CanPlay) return;
         StopPlay();
         _manual = false;
         ApplyTask(Math.Clamp(t + 1e-9, 0, 1));
@@ -640,11 +655,7 @@
     private async Task TogglePlay()
     {
         if (_isPlaying) { StopPlay(); return; }
-        if (!string.IsNullOrEmpty(_motionError))
-        {
-            _phase = _motionError;
-            return;
-        }
+        if (!CanPlay) return;
         _manual = false;
         // Restart from the beginning when at the end or parked on a Motus stop.
         if (_t >= 1 - 1e-9 || _motusState == "stopped") { _t = 0; _scrub = 0; }
@@ -658,15 +669,14 @@
 
     private async Task RunPlayLoop(CancellationToken token)
     {
-        var last = DateTime.UtcNow;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var playback = _playback;
         try
         {
             while (!token.IsCancellationRequested && _isPlaying && playback is not null)
             {
-                var now = DateTime.UtcNow;
-                var dt = (now - last).TotalSeconds;
-                last = now;
+                var dt = clock.Elapsed.TotalSeconds;
+                clock.Restart();
                 // Motus work per frame is time-boxed: playback waits on the verified frontier instead of
                 // forcing the remaining scan synchronously on the UI thread (that froze the page for
                 // seconds, then the clock had run past the blocks that were never drawn).
@@ -735,13 +745,10 @@
         return true;
     }
 
-    private async Task DuplicateTask(int index)
-    {
-        var src = _tasks[index];
-        var copy = new BambooIcdMotion.TaskEdit
+    private static BambooIcdMotion.TaskEdit CopyTask(BambooIcdMotion.TaskEdit src) => new()
         {
             Identity = src.Identity,
-            Gait = src.Gait,
+            Gait = src.Gait, Via = src.Via,
             Object = src.Object,
             JawMm = src.JawMm,
             Planes = src.Planes.Select(p => new BambooIcdMotion.PlaneEdit
@@ -749,7 +756,10 @@
                 Name = p.Name, X = p.X, Y0 = p.Y0, Z = p.Z, PitchDeg = p.PitchDeg, YawDeg = p.YawDeg, YMm = p.YMm
             }).ToList()
         };
-        _tasks.Insert(index + 1, copy);
+
+    private async Task DuplicateTask(int index)
+    {
+        _tasks.Insert(index + 1, CopyTask(_tasks[index]));
         await AfterTaskEdit(frames: true);
     }
 
@@ -762,12 +772,17 @@
 
     private async Task AfterTaskEdit(bool frames)
     {
+        StopPlay();
         await RefreshMotionAsync(apply: !_manual);
         if (frames) await PushFramesAsync();
         await PushPoseAsync();
     }
 
-    private void OnGait(int index, ChangeEventArgs e) => _tasks[index].Gait = e.Value?.ToString();
+    private async Task OnGait(int index, ChangeEventArgs e)
+    {
+        _tasks[index].Gait = e.Value?.ToString();
+        await AfterTaskEdit(frames: true);
+    }
 
     private async Task OnIdentity(int index, ChangeEventArgs e)
     {
@@ -775,18 +790,12 @@
         await AfterTaskEdit(frames: true);
     }
 
-    private Task OnObject(int index, ChangeEventArgs e)
+    private async Task OnObject(int index, ChangeEventArgs e)
     {
         _tasks[index].Object = e.Value?.ToString() ?? "";
-        return Task.CompletedTask;
+        await AfterTaskEdit(frames: true);
     }
 
-    private async Task OnJawMm(int index, ChangeEventArgs e)
-    {
-        if (!TryParse(e, out var v)) return;
-        _tasks[index].JawMm = v;
-        await AfterTaskEdit(frames: false);
-    }
 
     private async Task OnPlaneYMm(int index, string planeName, ChangeEventArgs e)
     {
@@ -799,9 +808,10 @@
 
     public async ValueTask DisposeAsync()
     {
+        ++_revision;
         StopPlay();
         _scanCts?.Cancel();
-        await Task.CompletedTask;
+        if (_threeReady) await JS.InvokeVoidAsync("disposeBamboo");
     }
 
     // ---- Presentation only (ANDURA UI): derived read-only views of existing state; no planner/collision logic. ----

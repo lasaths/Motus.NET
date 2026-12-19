@@ -573,16 +573,37 @@
     view.addEventListener('keydown', function (e) {
       if (e.key === 'Home') { e.preventDefault(); resetView(); }
     });
-    new ResizeObserver(resize).observe(view);
+    const observer = new ResizeObserver(resize);
+    observer.observe(view);
     window.addEventListener('resize', resize);
     resize();
 
+    let animation;
     function loop() {
-      requestAnimationFrame(loop);
+      animation = requestAnimationFrame(loop);
       renderer.render(scene, camera);
     }
-    requestAnimationFrame(loop);
+    animation = requestAnimationFrame(loop);
     ready = true;
+    window.disposeBamboo = function () {
+      if (!ready) return;
+      ready = false;
+      cancelAnimationFrame(animation);
+      observer.disconnect();
+      window.removeEventListener('resize', resize);
+      scene.traverse(o => {
+        o.geometry?.dispose();
+        for (const mat of [o.material].flat()) {
+          mat?.map?.dispose();
+          mat?.dispose();
+        }
+      });
+      renderer.dispose();
+      renderer.domElement.remove();
+      axisGroups = []; anchorMarkers = []; strutPool = [];
+      colliderByName = {}; hubMeshes = {};
+      scene = camera = renderer = view = null;
+    };
   };
 
   /**

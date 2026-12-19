@@ -99,6 +99,16 @@ with sync_playwright() as pw:
             assert page.locator(".demo-links a").count() == 2
             toggle.click()
             first_field.wait_for(state="hidden")
+        if route in ("bamboo", "bamboo-truss"):
+            toggle.click()
+            field = page.locator("#tasks .task").first.locator("input").nth(1 if route == "bamboo-truss" else 0)
+            old = field.input_value()
+            field.fill("missing-member")
+            page.locator('[data-motus="invalid"]').first.wait_for()
+            assert play.is_disabled(), "A rejected edit must invalidate playback"
+            field.fill(old)
+            page.wait_for_function("!document.querySelector('.playback').disabled")
+            assert not page.locator('[data-motus="invalid"]').count()
         print(f"{route}: rendered, zoomed, reset and resized")
         page.close()
     browser.close()
