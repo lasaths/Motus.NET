@@ -42,9 +42,33 @@ with sync_playwright() as pw:
         page.locator("#viewport").press("Home")
         capture()
         assert page.evaluate("window.testCamera") == home, f"{route}: Home did not restore view"
-        page.set_viewport_size({"width": 390, "height": 844})
-        capture()
-        page.screenshot(path=f"{output}/{route}-phone.png", full_page=True)
+        toggle = page.locator(".mobile-panel")
+        play = page.locator(".playback")
+        for width, height in [(320, 568), (390, 844), (844, 390)]:
+            page.set_viewport_size({"width": width, "height": height})
+            capture()
+            for selector in (".playback", ".tl-scrub", ".mobile-panel", ".tl-controls button:last-of-type"):
+                box = page.locator(selector).bounding_box()
+                assert box and box["height"] >= 56 and box["width"] >= 56, (route, selector, box)
+                assert 0 <= box["x"] <= width - box["width"] + 1 and 0 <= box["y"] <= height - box["height"] + 1
+            if width == 390:
+                assert canvas.bounding_box()["height"] > 300
+                page.screenshot(path=f"{output}/{route}-phone.png")
+                play.click()
+                page.wait_for_function("document.querySelector('.playback.active') && document.querySelector('.tl-scrub').valueAsNumber > 0")
+                play.click()
+                page.locator(".playback.active").wait_for(state="hidden")
+                page.locator(".tl-controls button:last-of-type").click()
+                page.wait_for_function("document.querySelector('.tl-scrub').valueAsNumber === 0")
+            first_field = page.locator("#viewer-controls .field input").first
+            toggle.click()
+            first_field.wait_for(state="visible")
+            assert canvas.is_visible() and play.is_visible()
+            assert page.locator("#viewer-controls").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+            if width == 390:
+                page.screenshot(path=f"{output}/{route}-controls.png")
+            toggle.click()
+            first_field.wait_for(state="hidden")
         print(f"{route}: rendered, zoomed, reset and resized")
         page.close()
     browser.close()
