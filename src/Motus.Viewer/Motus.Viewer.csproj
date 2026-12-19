@@ -18,4 +18,8 @@
     <ProjectReference Include="../Motus.Construction/Motus.Construction.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="../../tests/fixtures/ur10e_robotiq/ur10e_robotiq_minimal.urdf" LogicalName="UrTransfer.urdf" />
+  </ItemGroup>
+
 </Project>

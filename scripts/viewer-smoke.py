@@ -7,7 +7,7 @@ base, output = sys.argv[1:]
 Path(output).mkdir(parents=True, exist_ok=True)
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome", args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
-    for route in ("bamboo", "bamboo-truss"):
+    for route in ("bamboo", "bamboo-truss", "ur10e"):
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         page.on("pageerror", lambda error: print(error))
         page.goto(f"{base}/{route}/")
@@ -30,6 +30,8 @@ with sync_playwright() as pw:
                     ...camera.matrixWorld.elements, ...camera.projectionMatrix.elements];
             };
         }""")
+        if route == "ur10e":
+            page.locator("#viewport").press("Home")
         initial = capture()
         home = page.evaluate("window.testCamera")
         assert home and home[0], f"{route}: expected orthographic projection"
@@ -42,6 +44,25 @@ with sync_playwright() as pw:
         page.locator("#viewport").press("Home")
         capture()
         assert page.evaluate("window.testCamera") == home, f"{route}: Home did not restore view"
+        if route == "ur10e":
+            phase = page.locator("#ur-phase")
+            page.get_by_role("button", name="Carry", exact=True).click()
+            assert phase.inner_text() == "Transfer"
+            assert page.locator("#ur-part").inner_text() == "Block held"
+            assert capture() != initial
+            page.screenshot(path=f"{output}/ur10e-carry.png")
+            page.get_by_label("Follow gripper").check()
+            capture()
+            page.screenshot(path=f"{output}/ur10e-detail.png")
+            page.get_by_label("Follow gripper").uncheck()
+            page.get_by_role("button", name="Place", exact=True).click()
+            assert page.locator("#ur-part").inner_text() == "At destination"
+            page.locator(".tl-controls button:last-of-type").click()
+            assert page.locator("#ur-part").inner_text() == "At source"
+            page.locator(".playback").click()
+            page.wait_for_function("document.querySelector('#ur-phase').textContent === 'Placed'")
+            assert page.locator("#ur-part").inner_text() == "At destination"
+            page.locator(".tl-controls button:last-of-type").click()
         toggle = page.locator(".mobile-panel")
         play = page.locator(".playback")
         for width, height in [(320, 568), (390, 844), (844, 390)]:
