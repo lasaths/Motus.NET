@@ -22,9 +22,10 @@ with sync_playwright() as pw:
         # Observe the real camera passed to Three. Focus rings and live overlays
         # can change screenshot pixels independently of the projection.
         page.evaluate("""() => {
-            const original = THREE.WebGLRenderer.prototype.render;
-            THREE.WebGLRenderer.prototype.render = function(scene, camera) {
-                original.call(this, scene, camera);
+            const original = THREE.Camera.prototype.updateMatrixWorld;
+            THREE.Camera.prototype.updateMatrixWorld = function(force) {
+                original.call(this, force);
+                const camera = this;
                 window.testCamera = [camera.isOrthographicCamera, camera.right,
                     ...camera.matrixWorld.elements, ...camera.projectionMatrix.elements];
             };
