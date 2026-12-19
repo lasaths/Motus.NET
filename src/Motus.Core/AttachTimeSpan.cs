@@ -9,6 +9,10 @@ public sealed class AttachTimeSpan
     /// <summary>World pose of the workpiece after Detach (preview should use this, not TCP at EndSeconds).</summary>
     public Frame? ReleaseWorldPose { get; }
 
+    /// <summary>An unreleased payload is still held at the final trajectory sample.</summary>
+    public bool IsHeldAt(double seconds) =>
+        double.IsFinite(seconds) && seconds >= StartSeconds && (ReleaseWorldPose is null || seconds < EndSeconds);
+
     public AttachTimeSpan(
         double startSeconds,
         double endSeconds,

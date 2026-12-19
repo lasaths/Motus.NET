@@ -31,13 +31,8 @@ if (!result.Success) throw new InvalidOperationException(string.Join("; ", resul
 var path = result.Trajectory!;
 var span = path.AttachSpans.Single();
 var release = span.ReleaseWorldPose ?? throw new InvalidDataException("Missing release pose");
-var points = path.Points.Select(p => new {
-    Time = p.TimeSeconds, Q = p.JointState.Positions, Segment = p.SegmentIndex ?? 0,
-    Width = p.ToolState?.GetValueOrDefault("width") ?? .083
-}).ToArray();
-foreach (var group in points.GroupBy(p => p.Segment))
-    Console.WriteLine($"Segment {group.Key}: {group.Count()} points through {group.Last().Time}s, width {group.Last().Width}");
-
+var body = span.Bodies.Single();
+var points = path.Points;
 var tree = ur.Tree!;
 var fk = new TreeForwardKinematics(tree);
 var names = tree.Links.Select(l => l.Name).ToArray();
@@ -48,6 +43,8 @@ var toolIndex = tree.IndexOfLink("tool0");
 var left = tree.IndexOfLink("robotiq_left_finger_tip");
 var right = tree.IndexOfLink("robotiq_right_finger_tip");
 double inset = double.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture);
+var articulated = CadCollision.Load(Path.GetDirectoryName(Path.GetFullPath(args[1]))!, tree, ur, drivers);
+var pads = new[] { (CollisionBodies.RobotLink(left), block.Name), (CollisionBodies.RobotLink(right), block.Name) };
 var sample = names.Select(_ => new double[16]).ToArray();
 var joints = new double[7];
 double Pose(double angle)
@@ -61,24 +58,38 @@ double Pose(double angle)
     return Math.Sqrt(d) - inset;
 }
 
-var offset = Transforms.Multiply(Transforms.Inverse(Transforms.FromFrame(Target(-.38).Tcp)),
-    Transforms.FromFrame(block.Pose));
+var offset = Transforms.FromFrame(body.TcpLocalPose);
 var frames = new List<object>();
-string[] phases = { "Hover", "Approach", "Close jaws", "Attach", "Lift", "Transfer",
-                    "Lower", "Release", "Detach", "Retract" };
-var transfer = points.Where(p => p.Segment == 5).ToArray();
-double carry = transfer[transfer.Length / 2].Time;
-for (int i = 0; i < points.Length; i++)
+// Classify LIN motion by commanded displacement, independent of program indices.
+var phases = new List<string>();
+var target = Target(-.38).Tcp;
+foreach (var segment in program)
+{
+    phases.Add(segment switch {
+        SetToolStateSegment set => set.State.Values["width"] < open.Values["width"] ? "Close jaws" : "Release",
+        LinSegment move when Math.Abs(move.Goal.Tcp.Y - target.Y) > 1e-6 => "Transfer",
+        LinSegment move when move.Goal.Tcp.Z < target.Z => target.Y < 0 ? "Approach" : "Lower",
+        LinSegment => target.Y < 0 ? "Lift" : "Retract",
+        _ => segment.Type.ToString()
+    });
+    if (segment is LinSegment lin) target = lin.Goal.Tcp;
+}
+var transfer = points.Where(p => p.SegmentIndex is int index && phases[index] == "Transfer").ToArray();
+if (transfer.Length == 0) throw new InvalidDataException("Missing carry segment");
+double carry = transfer[transfer.Length / 2].TimeSeconds;
+for (int i = 0; i < points.Count; i++)
 {
     var b = points[i];
     var a = points[Math.Max(0, i - 1)];
-    int count = Math.Max(1, (int)Math.Ceiling((b.Time - a.Time) * 50));
+    int count = Math.Max(1, (int)Math.Ceiling((b.TimeSeconds - a.TimeSeconds) * 50));
     for (int k = 1; k <= count; k++)
     {
         double t = (double)k / count;
-        double time = k == count ? b.Time : a.Time + (b.Time - a.Time) * t;
-        for (int j = 0; j < 6; j++) joints[j] = a.Q[j] + t * (b.Q[j] - a.Q[j]);
-        double width = a.Width + t * (b.Width - a.Width);
+        double time = k == count ? b.TimeSeconds : a.TimeSeconds + (b.TimeSeconds - a.TimeSeconds) * t;
+        var state = TrajectorySampler.AtTime(path, time, out _);
+        state.Positions.CopyTo(joints, 0);
+        double width = TrajectorySampler.AtTimeToolState(path, time)?.Values["width"]
+            ?? throw new InvalidDataException($"Missing jaw command at {time}");
         // Solve for jaw separation using the actual mimic joints and CAD pad faces.
         double low = 0, high = .8;
         for (int n = 0; n < 21; n++)
@@ -90,14 +101,25 @@ for (int i = 0; i < points.Length; i++)
         double gap = Pose((low + high) / 2);
         if (Math.Abs(gap - width) > .00001)
             throw new InvalidDataException($"Unreachable jaw gap {width}, measured {gap}");
-        bool held = time >= span.StartSeconds && time < span.EndSeconds;
+        bool held = span.IsHeldAt(time);
         var tcp = sample[toolIndex];
         var part = held ? Transforms.ToFrame(Transforms.Multiply(tcp, offset))
             : time < span.StartSeconds ? block.Pose : release;
+        var workpiece = CollisionObject.Box(block.Name, part, block.ExtentX, block.ExtentY, block.ExtentZ);
+        var obstacles = new CollisionScene(new[] { workpiece, scene.Objects[1], scene.Objects[2] },
+            width <= .0601 ? pads : null);
+        if (!articulated.IsCollisionFree(JointState.Wrap(joints), obstacles))
+            throw new InvalidDataException($"CAD collision at {time}: {articulated.LastHit}");
+        if (held && Math.Abs(gap - .06) > .00001)
+        {
+            // The release dwell opens the pads before the detach event.
+            if (b.SegmentIndex is not int si || program[si] is not SetToolStateSegment)
+                throw new InvalidDataException("Open jaws during transport");
+        }
         frames.Add(new {
             Time = time, Links = sample.Select(m => m.Select(x => (float)x).ToArray()).ToArray(),
-            Block = new[] { part.X, part.Y, part.Z }, Held = held, GapMm = (int)Math.Round(gap*1000),
-            Phase = time >= path.DurationSeconds ? "Placed" : phases[b.Segment]
+            Block = Transforms.FromFrame(part), Held = held, GapMm = (int)Math.Round(gap*1000),
+            Phase = time >= path.DurationSeconds ? "Placed" : i == 0 ? "Hover" : phases[b.SegmentIndex!.Value]
         });
     }
 }

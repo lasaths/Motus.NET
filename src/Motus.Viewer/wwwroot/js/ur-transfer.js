@@ -48,11 +48,12 @@ export async function create(view, names, boxes) {
             /shoulder|wrist_2|knuckle/.test(name) ? lilac : white;
         mesh(nodes[name], geometry, material, 0, 0, 0);
     }
-    if (offset !== data.byteLength || parts.length !== 17) throw new Error('Invalid CAD assembly');
+    if (offset !== data.byteLength || parts.length === 0) throw new Error('Invalid CAD assembly');
     view.dataset.cadLinks = String(parts.length);
     const objects = new Map(boxes.map(b => [b.name,
         box(scene, b.name === 'block' ? gold : grey, b.size, b.position)]));
     const block = objects.get('block');
+    block.matrixAutoUpdate = false;
     for (const b of boxes.filter(b => b.name !== 'block')) {
         const [x,y,z] = b.position;
         mesh(scene, new T.RingGeometry(.094,.097,64), white, x,y,z+b.size[2]/2+.0002);
@@ -130,7 +131,8 @@ export async function create(view, names, boxes) {
                 node.matrix.set(...frame.links[i]);
                 node.matrixWorldNeedsUpdate = true;
             });
-            block.position.fromArray(frame.block);
+            block.matrix.set(...frame.block);
+            block.matrixWorldNeedsUpdate = true;
             draw();
         },
         dispose() {

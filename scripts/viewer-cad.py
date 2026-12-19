@@ -1,6 +1,7 @@
 """Build the static UR10e viewer assets from the pinned Motus robot bundle."""
 from pathlib import Path
 import json
+import os
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -78,9 +79,13 @@ def bake(folder, urdf):
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)
     OUT.mkdir(parents=True, exist_ok=True)
-    urdf = fetch(folder, "ur10e_robotiq.urdf")
-    with ThreadPoolExecutor(6) as pool:
-        list(pool.map(lambda mesh: fetch(folder, mesh.attrib["filename"]), ET.parse(urdf).iter("mesh")))
+    if source := os.environ.get("MOTUS_UR10E_BUNDLE"):
+        folder = Path(source).resolve()
+        urdf = folder / "ur10e_robotiq.urdf"
+    else:
+        urdf = fetch(folder, "ur10e_robotiq.urdf")
+        with ThreadPoolExecutor(6) as pool:
+            list(pool.map(lambda mesh: fetch(folder, mesh.attrib["filename"]), ET.parse(urdf).iter("mesh")))
     inset = bake(folder, urdf)
     subprocess.run(["dotnet", "run", "--project", ROOT / "tools/ViewerPlan",
                     "-c", "Release", "--", urdf, OUT / "cycle.json", str(inset)], check=True)
