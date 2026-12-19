@@ -19,14 +19,28 @@ with sync_playwright() as pw:
             page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))")
             return canvas.screenshot()
 
+        # Observe the real camera passed to Three. Focus rings and live overlays
+        # can change screenshot pixels independently of the projection.
+        page.evaluate("""() => {
+            const original = THREE.WebGLRenderer.prototype.render;
+            THREE.WebGLRenderer.prototype.render = function(scene, camera) {
+                original.call(this, scene, camera);
+                window.testCamera = [camera.isOrthographicCamera, camera.right,
+                    ...camera.matrixWorld.elements, ...camera.projectionMatrix.elements];
+            };
+        }""")
         initial = capture()
+        home = page.evaluate("window.testCamera")
+        assert home and home[0], f"{route}: expected orthographic projection"
         assert len(initial) > 10000, f"{route}: unexpectedly empty drawing"
         page.screenshot(path=f"{output}/{route}.png")
         canvas.hover()
         page.mouse.wheel(0, -120)
+        page.wait_for_function("width => window.testCamera[1] < width", arg=home[1])
         assert capture() != initial, f"{route}: zoom did not change view"
         page.locator("#viewport").press("Home")
-        assert capture() == initial, f"{route}: Home did not restore view"
+        capture()
+        assert page.evaluate("window.testCamera") == home, f"{route}: Home did not restore view"
         page.set_viewport_size({"width": 390, "height": 844})
         capture()
         page.screenshot(path=f"{output}/{route}-phone.png", full_page=True)
