@@ -354,7 +354,7 @@
     {
         try
         {
-            var urdfContent = await JS.InvokeAsync<string>("fetchFile", "/fixtures/bamboo_icd/bamboo_icd.urdf");
+            var urdfContent = await JS.InvokeAsync<string>("fetchFile", "fixtures/bamboo_icd/bamboo_icd.urdf");
             // Hung arm + pole/cane/ground/mount CollisionScene; URDF link frames == drawn groups.
             // Truss canes use BambooTrussLayout.StrutLength (bridge edge canes) — drawn == collided.
             _cell = BambooIcdCell.Load(urdfContent, BambooTrussLayout.StrutLength);

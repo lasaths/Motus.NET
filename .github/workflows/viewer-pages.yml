@@ -1,0 +1,49 @@
+name: Viewer Pages
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+    paths:
+      - 'src/Motus.Viewer/**'
+      - 'scripts/viewer-pages.py'
+      - '.github/workflows/viewer-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - name: Publish Blazor WebAssembly
+        run: dotnet publish src/Motus.Viewer/Motus.Viewer.csproj -c Release -o "$RUNNER_TEMP/viewer" -p:PublishTrimmed=false
+      - name: Prepare project routes and verify static assets
+        run: python3 scripts/viewer-pages.py "$RUNNER_TEMP/viewer/wwwroot" "/${GITHUB_REPOSITORY#*/}/"
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        with:
+          path: ${{ runner.temp }}/viewer/wwwroot
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: viewer-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy viewer
+        id: deployment
+        uses: actions/deploy-pages@v4

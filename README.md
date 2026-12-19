@@ -1,10 +1,10 @@
 # Motus.NET
 
-.NET 8 **host-agnostic** motion-planning core for models, FK/IK, collision, sampling and Cartesian planners, retiming, export and robotic assembly planning. **Repository version 2.5.0.**
+.NET 8 **host-agnostic** motion-planning core for models, FK/IK, collision, sampling and Cartesian planners, retiming, export and robotic assembly planning. [Repository version](motus-net.version)
 
 <a href="docs/media/warren_truss_dark_annotated_detailed.mp4" aria-label="Bamboo arm placing the 7 members of a Warren truss over a pit, from the shipped AssemblyPlanner plan"><img src="docs/media/warren_truss_dark_annotated_detailed.gif" alt="Bamboo arm placing the 7 members of a Warren truss over a pit, from the shipped AssemblyPlanner plan" width="100%"></a>
 
-*The shipped `AssemblyPlanner` plan for the 7-member bamboo Warren truss (21 tasks, collision-free). This Dark studio video shows that plan. The interactive replay is in [Motus.Viewer](src/Motus.Viewer/README.md) at `/bamboo-truss`.*
+*The shipped `AssemblyPlanner` plan for the 7-member bamboo Warren truss (21 tasks, collision-free). This Dark studio video shows that plan. [Open the truss replay](https://lasaths.github.io/Motus.NET/bamboo-truss/) · [Explore the arm](https://lasaths.github.io/Motus.NET/bamboo/) · [Run locally](src/Motus.Viewer/README.md).*
 
 | Motus.NET | [Motus.Grasshopper](https://github.com/lasaths/Motus.Grasshopper) |
 |-----------|-------------------------------------------------------------------|
@@ -187,9 +187,9 @@ Motus checks each pose against the robot links, the tool, attached bodies and th
 - Holonomic SE(3) mobility adds x, y, z, roll, pitch and yaw for a free-flyer.
 - Legged gait uses a duty factor schedule. Motus checks the static stability margin (SSM) of each step.
 
-### Assembly planning
+### Assembly search and replay
 
-`Motus.Construction` plans how a robot builds a structure of members.
+See the [assembly example](#assembly-planning) for the shipped plan. During live search,
 
 1. The planner finds a build order for the members.
 2. For each member, it plans pick, carry, place and walk motions.
