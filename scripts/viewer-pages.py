@@ -17,13 +17,13 @@ html = html.replace('<base href="/"', f'<base href="{base}"')
 if not (root / "Motus.Viewer.styles.css").exists():
     html = html.replace('<link href="Motus.Viewer.styles.css" rel="stylesheet" />', '')
 assets = re.findall(r'<(?:script|link)\b[^>]*?\b(?:src|href)="([^"]+)"', html)
-assets += ["fixtures/bamboo_icd/bamboo_icd.urdf", "_framework/blazor.boot.json"]
+assets += ["js/ur-transfer.js", "fixtures/bamboo_icd/bamboo_icd.urdf", "_framework/blazor.boot.json"]
 for path in assets:
     if urljoin(base, path) != base + path or not (root / path).is_file():
         raise SystemExit(f"Invalid or missing viewer asset: {path}")
 
-# Serve the app shell at both known routes, including direct refreshes.
-for route in ("", "bamboo", "bamboo-truss"):
+# Serve the app shell at all known routes, including direct refreshes.
+for route in ("", "bamboo", "bamboo-truss", "ur10e"):
     target = root / route / "index.html"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(html, encoding="utf-8")

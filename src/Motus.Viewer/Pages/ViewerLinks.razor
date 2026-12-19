@@ -1,0 +1,20 @@
+<nav class="note demo-links" aria-label="Other simulations">
+    @foreach (var demo in Demos)
+    {
+        if (demo.Route != Current)
+        {
+            <a class="hit text" href="@demo.Route" target="_blank" rel="noopener">@demo.Title ↗</a>
+        }
+    }
+</nav>
+
+@code {
+    [Parameter] public string Current { get; set; } = "";
+
+    private static readonly (string Route, string Title)[] Demos =
+    {
+        ("ur10e/", "UR10e · Pick and place"),
+        ("bamboo/", "Bamboo arm"),
+        ("bamboo-truss/", "Bamboo truss")
+    };
+}

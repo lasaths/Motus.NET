@@ -1,4 +1,14 @@
-# Motus.Viewer — Blazor WebAssembly Bamboo Arm Viewer
+# Motus.Viewer — Blazor WebAssembly robot viewer
+
+### [UR10e pick and place](https://lasaths.github.io/Motus.NET/ur10e/)
+
+Open /ur10e locally. Press Play for a ten-second transfer or use Grasp, Carry and Place to inspect the handoff. On phones open Controls to follow the gripper or set replay speed.
+
+The embedded [meshless fixture](../../tests/fixtures/ur10e_robotiq/NOTICE.md) supplies the six arm joints and the Robotiq 2F-85 mimic graph. UrTransfer solves a single downward-tool path using the fixture's nominal wrist offsets and a two-link triangle. Motus TreeForwardKinematics computes the link transforms and checks the requested tool pose. Three.js draws simplified housings. The visual pads close on a 60 mm block. The block follows the tool only during the lift, transfer and lowering phases.
+
+This is an illustrative kinematic replay with no collision, force, dynamics or hardware validation. It does not send robot commands.
+
+### Bamboo viewers
 
 **This is the sole Motus bamboo viewer.** The standalone HTML preview under
 `bamboo-viewer` folder (a sibling of this repo, and any Grasshopper PR HTML assets) is

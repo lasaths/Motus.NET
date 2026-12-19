@@ -4,7 +4,7 @@
 
 <a href="docs/media/warren_truss_dark_annotated_detailed.mp4" aria-label="Bamboo arm placing the 7 members of a Warren truss over a pit, from the shipped AssemblyPlanner plan"><img src="docs/media/warren_truss_dark_annotated_detailed.gif" alt="Bamboo arm placing the 7 members of a Warren truss over a pit, from the shipped AssemblyPlanner plan" width="100%"></a>
 
-*The shipped `AssemblyPlanner` plan for the 7-member bamboo Warren truss (21 tasks, collision-free). This Dark studio video shows that plan. [Open the truss replay](https://lasaths.github.io/Motus.NET/bamboo-truss/) · [Explore the arm](https://lasaths.github.io/Motus.NET/bamboo/) · [Run locally](src/Motus.Viewer/README.md).*
+*The shipped `AssemblyPlanner` plan for the 7-member bamboo Warren truss (21 tasks, collision-free). This Dark studio video shows that plan. [Open the truss replay](https://lasaths.github.io/Motus.NET/bamboo-truss/) · [Explore the arm](https://lasaths.github.io/Motus.NET/bamboo/) · [UR10e + Robotiq pick and place](https://lasaths.github.io/Motus.NET/ur10e/) · [Run locally](src/Motus.Viewer/README.md).*
 
 | Motus.NET | [Motus.Grasshopper](https://github.com/lasaths/Motus.Grasshopper) |
 |-----------|-------------------------------------------------------------------|

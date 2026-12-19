@@ -292,3 +292,7 @@ input[type="range"]:disabled { opacity: var(--andura-opacity-dim); }
   .tl-body { flex: 1; }
   .tl-controls { width: 48%; }
 }
+
+.demo-links { display: flex; flex-direction: column; border-top: 1px solid var(--andura-color-line); }
+.demo-links a { display: flex; align-items: center; min-height: var(--tgt); text-decoration: none; }
+.demo-links a:hover { text-decoration: underline; }
