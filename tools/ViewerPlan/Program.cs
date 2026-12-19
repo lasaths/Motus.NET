@@ -1,0 +1,124 @@
+using System.Text.Json;
+using Motus.Core;
+using Motus.Geometry;
+using Motus.Presets;
+
+var ur = UrdfRobotLoader.Load(args[0]);
+var links = ur.CollisionModel?.Links ?? throw new InvalidDataException("Missing arm collision meshes");
+if (links.Count != 6) throw new InvalidDataException("Incomplete UR10e collision geometry");
+// Motus boxes take half-extents. Export the corresponding full sizes for Three.js.
+var tool = CollisionObject.Box("gripper", new Frame(0, 0, .095), .09, .05, .095);
+var robot = new RobotModel(ur.Preset, new RobotCollisionModel(links, tool), ur.JointNames);
+var start = new JointState(new double[] {
+    -.70119853432, -1.37730962976, 1.59854280480, -1.79202950184, -Math.PI/2, -.70119853432
+});
+CartesianPose Target(double y) => new(new Frame(.72, y, .26, 0, -Math.Sqrt(.5), Math.Sqrt(.5), 0));
+CollisionObject Station(string name, double y) =>
+    CollisionObject.Box(name, new Frame(.72, y, .025), .13, .13, .025);
+var block = CollisionObject.Box("block", new Frame(.72, -.38, .0925), .03, .03, .0425);
+var scene = new CollisionScene(new[] { block, Station("source", -.38), Station("destination", .38) },
+    new[] { (CollisionBodies.Attached("block"), "source"), (CollisionBodies.Attached("block"), "destination") });
+EndEffectorState Width(double metres) => new(new Dictionary<string, double> { ["width"] = metres });
+var open = Width(.083);
+var program = PickPlaceCycle.Expand(Target(-.38), Target(.38), .28, open, Width(.060), block,
+    setDurationSeconds: 1.2, options: new PickPlaceOptions { TouchBodies = new[] { "gripper" } });
+var result = new IndustrialMotionPlanner(ur.Preset, ur.Chain).Plan(
+    new MotionProgramRequest(robot, start, program, new PlanningOptions {
+        CollisionScene = scene, CollisionChecker = new DiagnosticChecker(new RobotMeshCollisionChecker(robot, ur.Chain)),
+        TimeStepSeconds = .02
+    }) { InitialToolState = open, ReportProgress = progress => Console.WriteLine($"Stage {progress}") });
+if (!result.Success) throw new InvalidOperationException(string.Join("; ", result.Errors));
+var path = result.Trajectory!;
+var span = path.AttachSpans.Single();
+var release = span.ReleaseWorldPose ?? throw new InvalidDataException("Missing release pose");
+var points = path.Points.Select(p => new {
+    Time = p.TimeSeconds, Q = p.JointState.Positions, Segment = p.SegmentIndex ?? 0,
+    Width = p.ToolState?.GetValueOrDefault("width") ?? .083
+}).ToArray();
+foreach (var group in points.GroupBy(p => p.Segment))
+    Console.WriteLine($"Segment {group.Key}: {group.Count()} points through {group.Last().Time}s, width {group.Last().Width}");
+
+var tree = ur.Tree!;
+var fk = new TreeForwardKinematics(tree);
+var names = tree.Links.Select(l => l.Name).ToArray();
+var drivers = ur.JointNames.Append("robotiq_left_knuckle").ToArray();
+var order = tree.DriverJointIndices.Select(i => Array.IndexOf(drivers, tree.Joints[i].Name)).ToArray();
+if (order.Length != 7 || order.Any(i => i < 0)) throw new InvalidDataException("Unexpected drivers");
+var toolIndex = tree.IndexOfLink("tool0");
+var left = tree.IndexOfLink("robotiq_left_finger_tip");
+var right = tree.IndexOfLink("robotiq_right_finger_tip");
+double inset = double.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture);
+var sample = names.Select(_ => new double[16]).ToArray();
+var joints = new double[7];
+double Pose(double angle)
+{
+    joints[6] = angle;
+    fk.ComputeLinkTransformsInto(order.Select(i => joints[i]).ToArray(), sample);
+    var a = sample[left];
+    var b = sample[right];
+    double d = 0;
+    for (int i = 3; i < 12; i += 4) d += Math.Pow(a[i] - b[i], 2);
+    return Math.Sqrt(d) - inset;
+}
+
+var offset = Transforms.Multiply(Transforms.Inverse(Transforms.FromFrame(Target(-.38).Tcp)),
+    Transforms.FromFrame(block.Pose));
+var frames = new List<object>();
+string[] phases = { "Hover", "Approach", "Close jaws", "Attach", "Lift", "Transfer",
+                    "Lower", "Release", "Detach", "Retract" };
+var transfer = points.Where(p => p.Segment == 5).ToArray();
+double carry = transfer[transfer.Length / 2].Time;
+for (int i = 0; i < points.Length; i++)
+{
+    var b = points[i];
+    var a = points[Math.Max(0, i - 1)];
+    int count = Math.Max(1, (int)Math.Ceiling((b.Time - a.Time) * 50));
+    for (int k = 1; k <= count; k++)
+    {
+        double t = (double)k / count;
+        double time = k == count ? b.Time : a.Time + (b.Time - a.Time) * t;
+        for (int j = 0; j < 6; j++) joints[j] = a.Q[j] + t * (b.Q[j] - a.Q[j]);
+        double width = a.Width + t * (b.Width - a.Width);
+        // Solve for jaw separation using the actual mimic joints and CAD pad faces.
+        double low = 0, high = .8;
+        for (int n = 0; n < 21; n++)
+        {
+            double mid = (low + high) / 2;
+            if (Pose(mid) > width) low = mid;
+            else high = mid;
+        }
+        double gap = Pose((low + high) / 2);
+        if (Math.Abs(gap - width) > .00001)
+            throw new InvalidDataException($"Unreachable jaw gap {width}, measured {gap}");
+        bool held = time >= span.StartSeconds && time < span.EndSeconds;
+        var tcp = sample[toolIndex];
+        var part = held ? Transforms.ToFrame(Transforms.Multiply(tcp, offset))
+            : time < span.StartSeconds ? block.Pose : release;
+        frames.Add(new {
+            Time = time, Links = sample.Select(m => m.Select(x => (float)x).ToArray()).ToArray(),
+            Block = new[] { part.X, part.Y, part.Z }, Held = held, GapMm = (int)Math.Round(gap*1000),
+            Phase = time >= path.DurationSeconds ? "Placed" : phases[b.Segment]
+        });
+    }
+}
+File.WriteAllText(args[1], JsonSerializer.Serialize(new {
+    Boxes = scene.Objects.Select(o => new {
+        Name = o.Name, Size = new[] { 2*o.ExtentX, 2*o.ExtentY, 2*o.ExtentZ },
+        Position = new[] { o.Pose.X, o.Pose.Y, o.Pose.Z }
+    }),
+    Frames = frames, Grasp = span.StartSeconds, Place = span.EndSeconds, Carry = carry, Names = names
+}));
+
+sealed class DiagnosticChecker(RobotMeshCollisionChecker inner) : ICollisionChecker
+{
+    public bool IsCollisionFree(JointState state, CollisionScene scene)
+    {
+        if (inner.IsCollisionFree(state, scene)) return true;
+        foreach (var hit in inner.FindContacts(state, scene))
+            Console.WriteLine($"Contact {hit.BodyA} / {hit.BodyB}");
+        return false;
+    }
+
+    public bool SegmentCollisionFree(JointState from, JointState to, CollisionScene scene, double stepRadians) =>
+        inner.SegmentCollisionFree(from, to, scene, stepRadians);
+}

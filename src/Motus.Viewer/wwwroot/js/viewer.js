@@ -12,7 +12,7 @@
   'use strict';
 
   var DEG = Math.PI / 180;
-  var SEG = [0.030, 0.080, 0.088, 0.088, 0.088, 0.046];
+
   var POLE_Y = 0.40;
   var groundMesh = null;
   var PICK = { x: 0, y: 0.00778, z: 0.09194 };
@@ -109,21 +109,6 @@
   }
 
   // Same formula as BambooIcdCell.PlateShift (C#): plate centre at ±(opening/2 + 2 mm).
-  function setOpening(neg, pos, mm) {
-    if (!neg || !pos) return;
-    var shift = (mm / 1000) / 2 + 0.002;
-    neg.position.x = -shift;
-    pos.position.x = shift;
-  }
-
-  function applyJoints(deg) {
-    j1.rotation.y = deg[0] * DEG;
-    j2.rotation.x = deg[1] * DEG;
-    j3.rotation.x = deg[2] * DEG;
-    j4.rotation.x = deg[3] * DEG;
-    j5.rotation.y = deg[4] * DEG;
-  }
-
   /** pose = [x, y, z, qx, qy, qz, qw] in viewer world, computed by Motus FK in C#. */
   function setStrutPose(pose) {
     if (!pose || pose.length < 7) return;
@@ -314,7 +299,7 @@
     if (ready) return;
     var cell = typeof cellJson === 'string' ? JSON.parse(cellJson) : cellJson;
     if (!cell || !cell.parts) throw new Error('initThreeJs needs the Motus cell description.');
-    SEG = cell.seg || SEG;
+
     POLE_Y = cell.poleY || POLE_Y;
 
     view = document.getElementById('viewport');
@@ -467,22 +452,22 @@
     }
 
     mount = new THREE.Group();
-    mount.position.set(0, POLE_Y, 0);
-    mount.rotation.y = Math.PI / 2;
+
+
     scene.add(mount);
     mount.add(track(axisX(ink('3d-link-line'), ink('text'), 'L-grip')));
 
-    j1 = new THREE.Group(); j1.position.y = -SEG[0]; mount.add(j1);
+    j1 = new THREE.Group(); scene.add(j1);
     j1.add(track(axisY(ink('3d-link-line'), ink('text'), 'θ1')));
-    j2 = new THREE.Group(); j2.position.y = -SEG[1]; j1.add(j2);
+    j2 = new THREE.Group(); scene.add(j2);
     j2.add(track(axisX(ink('3d-link-line'), ink('text'), 'θ2')));
-    j3 = new THREE.Group(); j3.position.y = -SEG[2]; j2.add(j3);
+    j3 = new THREE.Group(); scene.add(j3);
     j3.add(track(axisX(ink('3d-link-line'), ink('text'), 'θ3')));
-    j4 = new THREE.Group(); j4.position.y = -SEG[3]; j3.add(j4);
+    j4 = new THREE.Group(); scene.add(j4);
     j4.add(track(axisX(ink('3d-link-line'), ink('text'), 'θ4')));
-    j5 = new THREE.Group(); j5.position.y = -SEG[4]; j4.add(j5);
+    j5 = new THREE.Group(); scene.add(j5);
     j5.add(track(axisY(ink('3d-link-line'), ink('text'), 'θ5')));
-    jaw = new THREE.Group(); jaw.position.y = -SEG[5]; j5.add(jaw);
+    jaw = new THREE.Group(); scene.add(jaw);
     jaw.add(track(axisX(ink('3d-link-line'), ink('text'), 'R-grip')));
 
     // Arm boxes straight from the URDF <collision> entries Motus.NET checks (link frame == group frame).
@@ -533,9 +518,9 @@
     frameRoot = new THREE.Group();
     scene.add(frameRoot);
 
-    setOpening(lNeg, lPos, 24);
-    setOpening(rNeg, rPos, 40);
-    applyJoints([-90, -72, -80, -24, 0]);
+
+
+
 
     view.style.touchAction = 'none';
     var pointers = new Map();
@@ -602,7 +587,7 @@
 
   /**
    * Apply pose from Motus.NET / Blazor.
-   * payload: { q:[5], mount?:{p:[3],q:[4]}, anchors?:[{gripper,on,isBase,held,p:[3],axis:[3]}], hang?:{x,y,z}, gL, gR, strut:[...], struts?:[{name,pose:[7]}], axesVisible, hitParts?:[string] }
+   * payload: robot world transforms, jaw offsets, scene poses, overlays and contact names.
    * hitParts are Motus contact body names (URDF collision names, 'pole', 'strut', 'ground', mount parts).
    */
   var hubMeshes = {};
@@ -614,10 +599,6 @@
       h.mesh.visible = h.fixed || p.hubs.indexOf(k) >= 0;
     });
     // Grounded base swapping: the L-grip mount pose is FK from whichever gripper is clamped (full pose).
-    if (p.mount && mount && p.mount.p) {
-      mount.position.set(p.mount.p[0], p.mount.p[1], p.mount.p[2]);
-      mount.quaternion.set(p.mount.q[0], p.mount.q[1], p.mount.q[2], p.mount.q[3]);
-    } else if (p.hang && mount && typeof p.hang.x === 'number') mount.position.set(p.hang.x, p.hang.y, p.hang.z);
     if (anchorGroup) {
       var list = p.anchors || (p.anchor ? [p.anchor] : []);
       anchorMarkers.forEach(function (m, idx) {
@@ -666,9 +647,20 @@
         m.label.visible = true;
       });
     }
-    if (p.q && p.q.length >= 5) applyJoints(p.q);
-    if (typeof p.gL === 'number') setOpening(lNeg, lPos, p.gL);
-    if (typeof p.gR === 'number') setOpening(rNeg, rPos, p.gR);
+    const robot = p.robot;
+    for (const [node, name] of [[mount,'mount'], [j1,'link_1'], [j2,'link_2'], [j3,'link_3'],
+                                [j4,'link_4'], [j5,'link_5'], [jaw,'tool0']]) {
+      if (robot.links[name]?.length !== 16 || !robot.links[name].every(Number.isFinite))
+        throw new Error('Missing Motus transform for ' + name);
+      node.matrixAutoUpdate = false;
+      node.matrix.set(...robot.links[name]);
+      node.matrixWorldNeedsUpdate = true;
+    }
+    lNeg.position.x = -robot.left;
+    lPos.position.x = robot.left;
+    rNeg.position.x = -robot.right;
+    rPos.position.x = robot.right;
+    renderer.domElement.dataset.motusPose = 'ready';
     if (p.struts && p.struts.length) {
       ensureStrutPool(p.struts.length);
       for (var i = 0; i < strutPool.length; i++) {

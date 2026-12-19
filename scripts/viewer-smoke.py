@@ -13,6 +13,8 @@ with sync_playwright() as pw:
         page.goto(f"{base}/{route}/")
         canvas = page.locator("#viewport canvas")
         canvas.wait_for(timeout=60000)
+        if route != "ur10e":
+            page.locator('#viewport canvas[data-motus-pose="ready"]').wait_for(timeout=60000)
         page.evaluate("document.fonts.ready")
 
         def capture():
@@ -47,6 +49,7 @@ with sync_playwright() as pw:
         if route == "ur10e":
             phase = page.locator("#ur-phase")
             gap = page.locator(".kpi .display")
+            assert page.locator("#viewport").get_attribute("data-cad-links") == "17"
             assert gap.inner_text().strip().startswith("83")
             page.get_by_role("button", name="Grasp", exact=True).click()
             assert gap.inner_text().strip().startswith("60")
