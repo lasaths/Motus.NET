@@ -31,3 +31,5 @@ __pycache__/
 
 # Deformation video scratch output
 tools/video/deformation/out/
+
+src/Motus.Viewer/wwwroot/ur10e-data/
