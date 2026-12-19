@@ -209,7 +209,7 @@
     {
         try
         {
-            var urdfContent = await JS.InvokeAsync<string>("fetchFile", "/fixtures/bamboo_icd/bamboo_icd.urdf");
+            var urdfContent = await JS.InvokeAsync<string>("fetchFile", "fixtures/bamboo_icd/bamboo_icd.urdf");
             // Hung arm + pole/strut/ground/mount CollisionScene; URDF link frames == drawn groups.
             _cell = BambooIcdCell.Load(urdfContent);
             _robotReady = true;

@@ -247,3 +247,14 @@ click or drag the track to scrub, click a block to jump to its start; Play/Pause
   fallback is invalidated when `UseCell` binds the viewer cell. All editable task fields participate in shipped-plan
   cache identity.
 
+
+## GitHub Pages
+
+[Arm simulator](https://lasaths.github.io/Motus.NET/bamboo/) · [Warren truss replay](https://lasaths.github.io/Motus.NET/bamboo-truss/)
+
+Select **GitHub Actions** in **Settings → Pages → Build and deployment** once.
+The Viewer Pages workflow publishes the Blazor app on pushes to master or a manual run on master.
+Pull requests only build and validate the site.
+The build rewrites the published base path to the repository name and creates static route directories so refreshing either link works.
+Local development keeps the root base path.
+When adding a route, update the directory list in `scripts/viewer-pages.py`.
