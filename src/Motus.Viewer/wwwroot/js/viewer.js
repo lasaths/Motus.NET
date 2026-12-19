@@ -176,9 +176,13 @@
   function frameCamera(aspect) {
     // Match the former 34 degree lens at the target. Preserve width on narrow screens.
     var half = dist * Math.tan(17 * DEG);
-    camera.right = half * Math.max(minFrameAspect, aspect);
-    camera.left = -camera.right;
-    camera.top = camera.right / aspect;
+    var width = half * Math.max(minFrameAspect, aspect);
+    // The rack sits left of the truss centre in the home view. Fade the
+    // extra margin out as the viewport widens, leaving desktop unchanged.
+    var offset = minFrameAspect > 1 ? width * Math.min(0.13, Math.max(0, 1.5 - aspect)) : 0;
+    camera.right = width - offset;
+    camera.left = -width - offset;
+    camera.top = width / aspect;
     camera.bottom = -camera.top;
     camera.updateProjectionMatrix();
   }
@@ -408,7 +412,7 @@
     // /bamboo-truss fixtures: anchor posts, stakes (L-grip anchors) and the feed pegs — exactly the Motus objects.
     if ((cell.posts || []).length) {
       // Keep the outboard feed rack inside the portrait crop.
-      minFrameAspect = 1.24;
+      minFrameAspect = 1.30;
       // Frame the whole site: the outboard stakes / stock beyond A as well as the A–D span.
       var minX = Math.min.apply(null, cell.posts.map(function (p) { return p.x; }));
       var maxX = Math.max.apply(null, cell.posts.map(function (p) { return p.x; }));
