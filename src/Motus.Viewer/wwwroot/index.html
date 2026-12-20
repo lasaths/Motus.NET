@@ -23,7 +23,11 @@
 
 <body>
     <div id="app">
-        <div class="app-loading label">Loading Motus.NET…</div>
+        <div class="app-loading" role="status">
+            <img class="app-loading-mark" src="motus-badge.svg" alt="" width="48" height="48" />
+            <span class="label">Loading Motus Viewer</span>
+            <span class="app-loading-track" aria-hidden="true"><span class="app-loading-fill"></span></span>
+        </div>
     </div>
 
     <div id="blazor-error-ui">

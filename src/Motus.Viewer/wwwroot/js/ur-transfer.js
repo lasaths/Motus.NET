@@ -35,7 +35,7 @@ export async function create(view, names, boxes) {
     const gripMaterials = [toolHousing, toolJoint, toolContact].map(material => ({
         material, open: material.color.clone()
     }));
-    const stationMark = clay(ink('text')), station = clay(ink('3d-edge')), workpiece = clay(ink('3d-joint-line'));
+    const stationMark = clay(ink('text')), station = clay(ink('3d-edge')), workpiece = clay(style.getPropertyValue('--motus-workpiece').trim());
     function mesh(parent, geometry, material, x, y, z) {
         const obj = new T.Mesh(geometry, material);
         obj.position.set(x, y, z);
@@ -64,6 +64,7 @@ export async function create(view, names, boxes) {
     const objects = new Map(boxes.map(b => [b.name,
         box(scene, b.name === 'block' ? workpiece : station, b.size, b.position)]));
     const block = objects.get('block');
+    block.name = 'workpiece';
     for (const b of boxes.filter(b => b.name !== 'block')) {
         const [x,y,z] = b.position;
         mesh(scene, new T.RingGeometry(.094,.097,64), stationMark, x,y,z+b.size[2]/2+.0002);

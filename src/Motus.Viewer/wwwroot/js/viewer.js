@@ -53,7 +53,7 @@
   }
   var mats = {
     pole: face('edge'),
-    strut: face('joint-line'),
+    strut: new THREE.MeshLambertMaterial({ color: style.getPropertyValue('--motus-workpiece').trim() }),
     node: face('edge')
   };
 
@@ -261,6 +261,7 @@
 
   function makeStrutMesh() {
     var mesh = new THREE.Mesh(strutGeoTemplate, mats.strut.clone());
+    mesh.name = 'workpiece';
     var sr = 0.007;
     strutNodeOffsets.forEach(function (z) {
       var n = new THREE.Mesh(new THREE.TorusGeometry(sr + 0.0005, 0.0012, 6, 16), mats.node);

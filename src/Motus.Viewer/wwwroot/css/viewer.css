@@ -7,7 +7,9 @@
   --motus-robot-body: var(--andura-color-text);
   --motus-robot-joint: var(--andura-color-3d-link-line);
   --motus-grip-open: var(--andura-color-3d-detail);
-  --motus-grip-closed: var(--andura-color-text);
+  /* Viewer-specific exception: blue grip state is paired with OPEN/CLOSED text. */
+  --motus-grip-closed: var(--andura-color-ultramarine);
+  --motus-workpiece: #C2AC93;
   --motus-robot-contact: var(--andura-color-3d-edge);
 }
 
@@ -45,7 +47,17 @@ html, body { height: 100%; background: var(--andura-color-void); color: var(--an
 body { display: flex; overflow: hidden; font-family: var(--andura-font-family-sans);
   font-size: calc(var(--body) * var(--s)); line-height: var(--body-lh); font-variant-numeric: tabular-nums; }
 #app { display: flex; width: 100%; height: 100%; }
-.app-loading { margin: auto; }
+/* The static host displays until Blazor mounts. Use its actual boot progress, without a timer. */
+.app-loading { margin: auto; padding: var(--andura-space-16); display: grid;
+  justify-items: center; gap: var(--andura-space-16); text-align: center; }
+.app-loading-mark { width: var(--andura-space-48); height: var(--andura-space-48);
+  animation: app-loading-reveal var(--andura-motion-duration-slow) ease-out both; }
+.app-loading-track { width: calc(2 * var(--andura-space-48)); height: var(--andura-size-stroke-accent);
+  background: var(--andura-color-line); overflow: hidden; }
+.app-loading-fill { display: block; height: 100%; width: var(--blazor-load-percentage, 0%);
+  background: var(--andura-color-text); }
+@keyframes app-loading-reveal { from { opacity: var(--andura-opacity-dim); } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .app-loading-mark { animation: none; } }
 
 /* type roles (6 per screen: display, value-m, h1, title, body, label) */
 .mono, .label, .value, button, summary, input, select { font-family: var(--andura-font-family-mono); font-variant-numeric: tabular-nums slashed-zero; }
