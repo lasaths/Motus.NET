@@ -35,7 +35,7 @@ jobs:
           git grep -l 'Motus.Construction' -- '*.csproj' '*.props'
       - name: Compare independent snapshots
         run: |
-          python -m pip install numpy==2.3.5 scipy==1.17.0 PyNiteFEA==3.3.0
+          python -m pip install numpy==2.4.3 scipy==1.17.0 PyNiteFEA==3.3.0
           python scripts/structures/check_references.py
       - name: Check Motus against committed references
         if: always()

@@ -70,6 +70,9 @@ def main():
         keys.update((case["id"], s if isinstance(s, str) else s["node"], "reaction")
                     for s in case["supports"])
 
+    if len(cases) != 7 or len(keys) != 25:
+        raise ValueError("Expected seven spatial cases and 25 distinct output rows")
+
     def tolerance(key, row, i):
         scale = max(map(abs, row[:3] if i < 3 else row[3:]))
         units = ("m", "rad") if key[2] == "disp" else ("N", "Nm")
