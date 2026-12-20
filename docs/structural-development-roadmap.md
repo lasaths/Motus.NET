@@ -143,6 +143,7 @@ See the [planar generator](../scripts/structures/reference_beam.py) and [PyNite 
 | Work item | Evidence and scope | Remaining decision |
 | --- | --- | --- |
 | Baseline S10 | [Planar reference tests](../tests/Motus.Core.Tests/StructuralReferenceTests.cs), [PyNite comparisons](../tests/Motus.Core.Tests/LinearFrameReferenceTests.cs), [domain tests](../tests/Motus.Core.Tests/StructuralDomainTests.cs) | Inventory assertions and reproduce on current master. No fresh solver run is claimed by this document. |
-| Next PR | S10.1 evidence inventory and first unverified quantity | Add commit, command, environment, measured residual, acceptance tolerance, reviewer and outstanding risks here. |
+| S10.1 and dependency inventory | [PR #96](https://github.com/lasaths/Motus.NET/pull/96) · [Ubuntu evidence run at 6149ad3](https://github.com/lasaths/Motus.NET/actions/runs/50608565383/job/156159470258) | 49 snapshot rows reproduced exactly at stored precision. 25 focused .NET tests passed. Peak scaled spatial error 7.41 × 10⁻⁵ at dualgrip B against 10⁻⁴. Review and merge pending. |
+| Next S10.2 | Independent displacement oracle | Verify interior maxima and their locations. Selected nodal values cannot establish the maximum over a member. |
 
 **Release policy.** Report progress by demonstrated capability. The original proposed 2.1–3.0 labels overlap existing product work and are not reserved. Assign release numbers through the main roadmap only after evidence review. A passing simulation does not establish regulatory compliance, physical safety or permission to operate hardware.
