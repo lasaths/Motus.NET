@@ -1,8 +1,10 @@
 # Motus.NET
 
-![Motus mark](https://raw.githubusercontent.com/lasaths/Motus.NET/master/resources/branding/motus-package-icon.png)
+![Motus mark](resources/branding/motus-package-icon.png)
 
 .NET 8 **host-agnostic** motion-planning core for models, FK/IK, collision, sampling and Cartesian planners, retiming, export and robotic assembly planning. [Repository version](motus-net.version)
+
+**New to Motus?** [Start with Motus.Core](src/Motus.Core/README.md) to plan and export a joint move in a .NET 8 console app using just one package.
 
 <a href="docs/media/warren_truss_dark_annotated_detailed.mp4" aria-label="Bamboo arm placing the 7 members of a Warren truss over a pit, from the shipped AssemblyPlanner plan"><img src="docs/media/warren_truss_dark_annotated_detailed.gif" alt="Bamboo arm placing the 7 members of a Warren truss over a pit, from the shipped AssemblyPlanner plan" width="100%"></a>
 
@@ -57,6 +59,8 @@ dotnet add package Motus.Construction   # assembly planning (experimental)
 **Rhino / desktop:** managed planning and C# mesh collision are the default — no Linux `.so` required. See [docs/rhino-host.md](docs/rhino-host.md). Stub/NuGet builds often expose only `RrtConnect` in the planner registry; extra OMPL IDs need a full native build. Check `MotusCapabilities.Describe()`.
 
 ## Quick start
+
+For a runnable Core-only example, see [Motus.Core quick start](src/Motus.Core/README.md#plan-and-export-a-joint-move). The example below also uses robot presets, collision checking, and sampling planners.
 
 ```csharp
 var robot = PresetLoader.LoadRobotModelByName("UR10e");

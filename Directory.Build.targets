@@ -1,7 +1,7 @@
 <Project>
 
-  <!-- Imported after each project body, so IsPackable is final here -->
-  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+  <!-- The repository README is the default; projects can pack their own. -->
+  <ItemGroup Condition="'$(IsPackable)' == 'true' and '$(PackageReadmeFile)' == 'README.md'">
     <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
