@@ -1,0 +1,46 @@
+name: Structural evidence
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/structural-evidence.yml'
+      - 'scripts/structures/**'
+      - 'tools/structures/**'
+      - 'tests/fixtures/structures/**'
+      - 'tests/Motus.Core.Tests/*ReferenceTests.cs'
+      - 'src/Motus.Construction/Structures/**'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+      - name: Inventory construction surface
+        run: |
+          git grep -hE '^public .*\b(class|record|struct|interface|enum) ' -- src/Motus.Construction/Structures | cut -c1-105
+          git grep -nE '^using Motus\.|Bamboo|RobotModel|TreeForwardKinematics' -- src/Motus.Construction/Structures | cut -c1-150
+          git grep -l 'Motus.Construction' -- '*.csproj' '*.props'
+      - name: Compare independent snapshots
+        run: |
+          python -m pip install numpy==2.3.5 scipy==1.17.0 PyNiteFEA==3.3.0
+          python scripts/structures/check_references.py
+      - name: Check Motus against committed references
+        if: always()
+        run: |
+          ./scripts/build-native-stub.sh
+          dotnet test tests/Motus.Core.Tests/Motus.Core.Tests.csproj -c Release --filter "FullyQualifiedName~StructuralReferenceTests|FullyQualifiedName~LinearFrameReferenceTests" --logger "console;verbosity=detailed"
+        env:
+          MOTUS_NATIVE_STUB: "1"
