@@ -71,8 +71,9 @@ public static class BambooPeakReplay
         var end = keys[peak.KeyIndex];
         var clamp = end.BaseOn?.StartsWith("placed-", StringComparison.Ordinal) == true
             ? end.BaseOn[7..] : end.BaseOn;
-        var held = peak.HoldingPayload ? 1 : 0;
-        if (peak.Label != end.Label || peak.Clamp != clamp || (held != start.Hold && held != end.Hold))
+        var held = peak.LoadState;
+        if (held is < 0 or > 2 || peak.HoldingPayload != (held == 1) ||
+            peak.Label != end.Label || peak.Clamp != clamp || (held != start.Hold && held != end.Hold))
             return "Peak label, clamp or payload state does not match this segment.";
         var mounted = BambooTrussLayout.Members.Any(m => m.Id == clamp) ||
             (clamp is not null && BambooTrussLayout.IsRelay(clamp));
@@ -95,7 +96,7 @@ public static class BambooPeakReplay
         var start = keys[peak.KeyIndex - 1];
         var end = keys[peak.KeyIndex];
         var state = BambooTrussMotion.SampleState(keys, peak.PlaybackFraction);
-        if (state.SegEnd != peak.KeyIndex || state.Hold != (peak.HoldingPayload ? 1 : 0))
+        if (state.SegEnd != peak.KeyIndex || state.Hold != peak.LoadState)
             return "The selected side of this load transition is not representable by ordinary playback.";
         var u = peak.SegmentFraction;
         static bool Near(double a, double b) => Math.Abs(a - b) <= 1e-8;

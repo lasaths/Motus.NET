@@ -30,7 +30,7 @@ public static class BambooPeakReport
                 new XElement("p", FormattableString.Invariant(
                     $"Key {peak.KeyIndex} · {peak.Label} · segment {peak.SegmentFraction:G6} · playback {peak.PlaybackFraction:P3}")),
                 new XElement("p", FormattableString.Invariant(
-                    $"Clamp {peak.Clamp} · payload held {peak.HoldingPayload} · robot on frame {peak.RobotOnFrame} · self-weight peak {peak.SelfWeightTranslationM * 1000:G5} mm")),
+                    $"Clamp {peak.Clamp} · load state {peak.LoadState} (0 empty, 1 held, 2 released) · robot on frame {peak.RobotOnFrame} · self-weight peak {peak.SelfWeightTranslationM * 1000:G5} mm")),
                 XElement.Parse(FrameSvg.Render(solution, amplification)));
             body.Add(view);
         }

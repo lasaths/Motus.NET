@@ -46,6 +46,17 @@ public class BambooPeakReplayReferenceTests
     }
 
     [Fact]
+    public void ReleasedStateIsNotTheSameAsEmpty()
+    {
+        var build = Motion();
+        build.Keys[1].Hold = 2;
+        var peak = Peak(build, .25) with { LoadState = 2 };
+        Assert.Null(BambooPeakReplay.ReplayError(build.Keys, peak));
+        Assert.Throws<InvalidDataException>(() => BambooPeakReplay.Write(build, [peak with { LoadState = 0 }]));
+        Assert.Throws<InvalidDataException>(() => BambooPeakReplay.Write(build, [peak with { HoldingPayload = true }]));
+    }
+
+    [Fact]
     public void SameTimeAndLabelDoNotIdentifyTheSameMotion()
     {
         var build = Motion();

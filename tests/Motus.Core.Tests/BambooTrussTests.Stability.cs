@@ -31,6 +31,8 @@ public partial class BambooTrussTests
             Assert.InRange(peak.PlaybackFraction, previous.T - 1e-12, key.T + 1e-12);
             Assert.Equal(BambooPeakReplay.PlaybackFraction(previous, key, peak.SegmentFraction), peak.PlaybackFraction, 12);
             Assert.InRange(peak.TranslationM, 0, 0.005);
+            Assert.Equal(peak.LoadState == 1, peak.HoldingPayload);
+            Assert.Contains(peak.LoadState, new[] { previous.Hold, key.Hold });
             Assert.NotNull(peak.Solution);
             Assert.Equal(peak.TranslationM, peak.Solution.MaxTranslationM);
             Assert.InRange(peak.SelfWeightTranslationM, 0, 0.005);
@@ -45,7 +47,7 @@ public partial class BambooTrussTests
         var shipped = Assert.IsType<BambooTrussMotion.TrussBuild>(BambooTrussMotion.LoadCachedDefaultPlan());
         // The default viewer must either match the verified motion or refuse it.
         BambooPeakReplay.Read(replay, shipped);
-        _out.WriteLine($"Governing structural replay: {governing.PlaybackFraction:G12}, key {governing.KeyIndex}, held {governing.HoldingPayload}");
+        _out.WriteLine($"Governing structural replay: {governing.PlaybackFraction:G12}, key {governing.KeyIndex}, load state {governing.LoadState}");
         var html = BambooPeakReport.Render(r.StructuralPeaks, amplification: 100);
         var document = System.Xml.Linq.XDocument.Parse(html);
         Assert.Equal(build.Built.Count, document.Descendants("details").Count());

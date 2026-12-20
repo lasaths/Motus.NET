@@ -15,6 +15,9 @@ public static partial class BambooBuildSearch
     public sealed record StagePeak(string Placement, int KeyIndex, string Label, double SegmentFraction,
         double PlaybackFraction, string Clamp, bool HoldingPayload, bool RobotOnFrame, double TranslationM)
     {
+        /// <summary>Exact motion load state: 0 empty, 1 held, 2 released. HoldingPayload remains a convenience flag.</summary>
+        public int LoadState { get; init; } = HoldingPayload ? 1 : 0;
+
         /// <summary>Maximum translation on the same active stage with self-weight alone.</summary>
         public double SelfWeightTranslationM { get; init; }
 
@@ -23,7 +26,7 @@ public static partial class BambooBuildSearch
         public FrameSolution? Solution { get; init; }
     }
 
-    internal sealed record SamplePeak(int Index, double U, string Clamp, bool Held, bool Mounted, double TranslationM,
+    internal sealed record SamplePeak(int Index, double U, string Clamp, int Hold, bool Mounted, double TranslationM,
         double SelfWeightTranslationM, FrameSolution? Solution);
 
     static StagePeak[] ResolvePeaks(IReadOnlyList<Choice> order, IReadOnlyList<Key> keys)
@@ -35,8 +38,8 @@ public static partial class BambooBuildSearch
             var end = keys[peak.Index];
             var start = keys[Math.Max(0, peak.Index - 1)];
             result.Add(new StagePeak(choice.MemberId, peak.Index, end.Label, peak.U,
-                BambooPeakReplay.PlaybackFraction(start, end, peak.U), peak.Clamp, peak.Held, peak.Mounted, peak.TranslationM)
-            { SelfWeightTranslationM = peak.SelfWeightTranslationM, Solution = peak.Solution });
+                BambooPeakReplay.PlaybackFraction(start, end, peak.U), peak.Clamp, peak.Hold == 1, peak.Mounted, peak.TranslationM)
+            { LoadState = peak.Hold, SelfWeightTranslationM = peak.SelfWeightTranslationM, Solution = peak.Solution });
         }
         return result.ToArray();
     }
@@ -48,7 +51,7 @@ public static partial class BambooBuildSearch
         var value = solution.MaxTranslationM;
         if (peak is not null && (value < peak.TranslationM ||
             (value == peak.TranslationM && (index > peak.Index || (index == peak.Index && u >= peak.U))))) return;
-        peak = new SamplePeak(index, u, clamp, hold == 1, mounted, value,
+        peak = new SamplePeak(index, u, clamp, hold, mounted, value,
             solution.Frame.SelfWeight!.MaxTranslationM, retain ? solution : null);
     }
 

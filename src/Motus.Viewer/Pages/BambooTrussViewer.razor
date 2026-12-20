@@ -199,7 +199,7 @@
                 @if (_selectedPeak is { } selected)
                 {
                     <p class="note">Key @selected.KeyIndex · @selected.Label · @selected.PlaybackFraction.ToString("P4")</p>
-                    <p class="note">Clamp @selected.Clamp · payload @(selected.HoldingPayload ? "held" : "not held") · robot @(selected.RobotOnFrame ? "on frame" : "externally supported")</p>
+                    <p class="note">Clamp @selected.Clamp · payload @(selected.LoadState == 1 ? "held" : selected.LoadState == 2 ? "released" : "empty") · robot @(selected.RobotOnFrame ? "on frame" : "externally supported")</p>
                     <p class="note">Peak @((selected.TranslationM * 1000).ToString("F5")) mm · self-weight @((selected.SelfWeightTranslationM * 1000).ToString("F5")) mm. Sampled first-order results, not a continuous clearance check.</p>
                 }
             </details>

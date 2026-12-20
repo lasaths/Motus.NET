@@ -137,8 +137,8 @@ to the frame. A parked relay can change the active frame before final release.
 KeyIndex points to the segment end. SegmentFraction interpolates between the
 previous and current keys **linearly**. PlaybackFraction inverts the viewer's
 smoothstep interpolation on the final normalised timeline, including clamp
-pauses. It has no time unit. Use HoldingPayload to distinguish
-the sampled states on either side of a release. The sample bound applies to
+pauses. It has no time unit. Use LoadState (0 empty, 1 held, 2 released)
+to distinguish the exact sampled side of a release. HoldingPayload is a convenience flag. The sample bound applies to
 the entire active frame, so the placement name need not identify the most
 displaced member.
 
