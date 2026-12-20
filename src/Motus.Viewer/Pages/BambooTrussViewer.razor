@@ -690,7 +690,8 @@
         _evidenceNote = "Checking motion to the selected sample…";
         while (!scan.Complete && scan.FirstHit is null && scan.Frontier < peak.PlaybackFraction)
         {
-            await Task.Delay(50);
+            scan.StepFor(30);
+            await Task.Delay(1);
             if (request != _peakRequest || scan != _trussScan || _evidence is null || _isPlaying) return;
         }
         _manual = false;
