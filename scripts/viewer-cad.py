@@ -78,7 +78,10 @@ def bake(folder, urdf):
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--steel-reference", action="store_true", help="Run the separate IPE 100 envelope experiment")
+parser.add_argument("--reactions", type=Path, help="Write the steel experiment reaction history to CSV")
 args = parser.parse_args()
+if args.reactions and not args.steel_reference:
+    parser.error("--reactions requires --steel-reference")
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)
     if args.steel_reference:
@@ -108,3 +111,6 @@ with tempfile.TemporaryDirectory() as tmp:
             raise ValueError("Invalid jaw travel at release")
         print(f"Verified {len(moving)} moving samples at 55 mm and {len(opening)} opening samples, "
               f"worst FK centre error {max(errors):.8g} m")
+        subprocess.run(["dotnet", "run", "--project", ROOT / "tools/SteelTransfer", "-c", "Release", "--",
+                        ROOT / "tools/video/deformation/harness/ur10e_mass.urdf", OUT / "cycle.audit.json",
+                        args.reactions or (OUT / "reactions.csv")], check=True)

@@ -78,6 +78,7 @@ double Pose(double angle)
 var offset = Transforms.Multiply(Transforms.Inverse(Transforms.FromFrame(Target(-.38).Tcp)),
     Transforms.FromFrame(block.Pose));
 var frames = new List<object>();
+var audit = new List<object>();
 string[] phases = { "Hover", "Approach", "Close jaws", "Attach", "Lift", "Transfer",
                     "Lower", "Release", "Detach", "Retract" };
 var transfer = points.Where(p => p.Segment == 5).ToArray();
@@ -108,6 +109,13 @@ for (int i = 0; i < points.Length; i++)
         var tcp = sample[toolIndex];
         var part = held ? Transforms.ToFrame(Transforms.Multiply(tcp, offset))
             : time < span.StartSeconds ? block.Pose : release;
+        if (steel)
+        {
+            // The destination takes gravity at the start of jaw opening, before logical detach.
+            var owner = time < span.StartSeconds ? "source" : held && b.Segment < 7 ? "arm" : "destination";
+            audit.Add(new { Time = time, Owner = owner, Q = joints.Take(6).ToArray(),
+                Links = sample.Select(m => (double[])m.Clone()).ToArray(), Block = new[] { part.X, part.Y, part.Z } });
+        }
         frames.Add(new {
             Time = time, Links = sample.Select(m => m.Select(x => (float)x).ToArray()).ToArray(),
             Block = new[] { part.X, part.Y, part.Z }, Held = held, GapMm = (int)Math.Round(gap*1000),
@@ -115,6 +123,10 @@ for (int i = 0; i < points.Length; i++)
         });
     }
 }
+if (steel)
+    File.WriteAllText(Path.ChangeExtension(args[1], ".audit.json"), JsonSerializer.Serialize(new {
+        Frames = audit, Names = names, Joints = ur.JointNames, ToolToPayload = offset
+    }));
 File.WriteAllText(args[1], JsonSerializer.Serialize(new {
     Boxes = scene.Objects.Select(o => new {
         Name = o.Name, Size = new[] { 2*o.ExtentX, 2*o.ExtentY, 2*o.ExtentZ },

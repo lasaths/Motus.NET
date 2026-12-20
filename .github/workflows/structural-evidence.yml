@@ -6,6 +6,8 @@ on:
       - '.github/workflows/structural-evidence.yml'
       - '.github/workflows/steel-transfer.yml'
       - 'tools/ViewerPlan/**'
+      - 'tools/SteelTransfer/**'
+      - 'tools/video/deformation/harness/ur10e_mass.urdf'
       - 'scripts/viewer-cad.py'
       - 'scripts/structures/**'
       - 'tools/structures/**'

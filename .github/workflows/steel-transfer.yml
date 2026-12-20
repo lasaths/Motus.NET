@@ -23,6 +23,12 @@ jobs:
       - run: |
           python3 -m pip install --only-binary=:all: numpy==2.2.6 pycollada==0.9.2
       - name: Plan IPE transfer using the pinned robot bundle
-        run: python3 scripts/viewer-cad.py --steel-reference
+        run: python3 scripts/viewer-cad.py --steel-reference --reactions "$RUNNER_TEMP/steel-reactions.csv"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: steel-reactions
+          path: ${{ runner.temp }}/steel-reactions.csv
+          if-no-files-found: error
+          retention-days: 30
       - name: Verify the original block cycle still builds
         run: python3 scripts/viewer-cad.py
