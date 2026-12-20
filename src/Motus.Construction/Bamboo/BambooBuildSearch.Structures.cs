@@ -8,6 +8,38 @@ namespace Motus.Construction;
 
 public static partial class BambooBuildSearch
 {
+    /// <summary>Largest first-order translation bound among sampled states of one accepted move.
+    /// KeyIndex identifies the segment end. PlaybackFraction uses the same [0,1] scale as MotionKey.T.
+    /// At a transition the same time can include both payload states.</summary>
+    public sealed record StagePeak(string Placement, int KeyIndex, string Label, double SegmentFraction,
+        double PlaybackFraction, string Clamp, bool HoldingPayload, bool RobotOnFrame, double TranslationM);
+
+    internal sealed record SamplePeak(int Index, double U, string Clamp, bool Held, bool Mounted, double TranslationM);
+
+    static StagePeak[] ResolvePeaks(IReadOnlyList<Choice> order, IReadOnlyList<Key> keys)
+    {
+        var result = new List<StagePeak>();
+        foreach (var choice in order)
+        {
+            if (choice.Peak is not { } peak) continue;
+            var end = keys[peak.Index];
+            var start = keys[Math.Max(0, peak.Index - 1)];
+            result.Add(new StagePeak(choice.MemberId, peak.Index, end.Label, peak.U,
+                start.T + peak.U * (end.T - start.T), peak.Clamp, peak.Held, peak.Mounted, peak.TranslationM));
+        }
+        return result.ToArray();
+    }
+
+    static void RecordSample(ref SamplePeak? peak, FrameSolution? solution, int index, double u, string clamp,
+        int hold, bool mounted)
+    {
+        if (solution is null) return;
+        var value = solution.MaxTranslationM;
+        if (peak is not null && (value < peak.TranslationM ||
+            (value == peak.TranslationM && (index > peak.Index || (index == peak.Index && u >= peak.U))))) return;
+        peak = new SamplePeak(index, u, clamp, hold == 1, mounted, value);
+    }
+
     // One temporary branch per relay. Removing it restores the prior elastic state.
     internal static PreparedFrame ParkedFrame(BambooStructureGraph graph, List<string> placed,
         BambooTrussLayout.MemberDef relay, BambooFrameStability.Settings settings)
@@ -51,7 +83,7 @@ public static partial class BambooBuildSearch
     }
 
     static string? RobotLoadFailure(BambooStructureGraph graph, List<string> placed, string? id, BambooTrussPlanner p,
-        int firstKey, BambooFrameStability.Settings s, Peaks? peaks)
+        int firstKey, BambooFrameStability.Settings s, Peaks? peaks, ref SamplePeak? peak)
     {
         var payload = id is null ? 0 : s.MassPerMetre * BambooTrussLayout.LengthOf(id);
         var installed = id is null ? placed : placed.Append(id).ToList();
@@ -123,7 +155,11 @@ public static partial class BambooBuildSearch
                 var fit = id is not null && key.ReleasedMember == id && source && u == 1 && s.FitToleranceM.HasValue;
                 if (mount is null && (graph.Edges.Any(e => e.Id == on) || BambooTrussLayout.IsRelay(on)))
                     return $"clamp on inactive member {on}";
-                if (mount is null && s.ClampCapacity is null && !s.CheckDeformedCollisions && !fit) continue;
+                if (mount is null && s.ClampCapacity is null && !s.CheckDeformedCollisions && !fit)
+                {
+                    RecordSample(ref peak, frame?.SelfWeight, i, u, on, hold, false);
+                    continue;
+                }
                 var q = previous.Q.Select((v, j) => v + (key.Q[j] - v) * u).ToArray();
                 var sample = new Key { Q = q, Base = key.Base, BaseWorld = key.BaseWorld,
                     BaseOn = key.BaseOn, Hold = hold, GR = previous.GR + u * (key.GR - previous.GR),
@@ -147,6 +183,7 @@ public static partial class BambooBuildSearch
                     pose = result.RobotBase!;
                     solution = result.Solution!;
                 }
+                RecordSample(ref peak, solution, i, u, on, hold, mount is not null);
                 s.ClampCapacity?.Check(0, ClampWrench(on, pose, masses), diagnostics);
                 if (diagnostics.Count > 0) return $"{key.Label}: {string.Join("; ", diagnostics)}";
                 if (fit && solution is not null)

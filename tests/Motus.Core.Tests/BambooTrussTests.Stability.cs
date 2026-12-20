@@ -18,6 +18,22 @@ public partial class BambooTrussTests
         Assert.Equal(System.Text.Json.JsonSerializer.Serialize(BambooTrussMotion.ShippedTasks()), System.Text.Json.JsonSerializer.Serialize(r.Tasks));
         var build = Assert.IsType<BambooTrussMotion.TrussBuild>(r.VerifiedBuild);
         Assert.NotEmpty(build.Keys);
+        Assert.Contains(build.Keys, k => k.Base == "L");
+        Assert.Contains(build.Keys, k => k.Base == "R");
+        Assert.Equal(build.Built, r.StructuralPeaks.Select(x => x.Placement));
+        foreach (var peak in r.StructuralPeaks)
+        {
+            Assert.InRange(peak.KeyIndex, 1, build.Keys.Count - 1);
+            var key = build.Keys[peak.KeyIndex];
+            var previous = build.Keys[peak.KeyIndex - 1];
+            Assert.Equal(key.Label, peak.Label);
+            Assert.InRange(peak.SegmentFraction, 0, 1);
+            Assert.InRange(peak.PlaybackFraction, previous.T - 1e-12, key.T + 1e-12);
+            Assert.Equal((1 - peak.SegmentFraction) * previous.T + peak.SegmentFraction * key.T, peak.PlaybackFraction, 12);
+            Assert.InRange(peak.TranslationM, 0, 0.005);
+            _out.WriteLine($"Stage peak {peak.Placement}: key {peak.KeyIndex}, {peak.Label}, u={peak.SegmentFraction:G8}, playback={peak.PlaybackFraction:G9}, clamp={peak.Clamp}, payload={peak.HoldingPayload}, mounted={peak.RobotOnFrame}, translation={peak.TranslationM:G9} m");
+        }
+        Assert.True(r.StructuralPeaks.Max(x => x.TranslationM) > 0);
         foreach (var member in build.Built)
             Assert.EndsWith(":Open", Assert.Single(build.Keys, k => k.ReleasedMember == member).Label);
         var graph = BambooStructureGraph.FromLayout();
@@ -37,6 +53,7 @@ public partial class BambooTrussTests
         var r = BambooBuildSearch.Run(Cell, new BambooBuildSearch.Options
         { Stability = new BambooFrameStability.Settings { MaxDeflectionM = 1e-9 }, MaxRejected = 2, MaxConfirmations = 4 }, _out.WriteLine);
         Assert.False(r.Complete);
+        Assert.Empty(r.StructuralPeaks);
         Assert.Equal(0, r.Confirmed);
         Assert.Contains(r.Log, l => l.Contains("dropped by the stability check", StringComparison.Ordinal));
     }

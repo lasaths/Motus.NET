@@ -9,6 +9,9 @@ on:
       - 'tests/fixtures/structures/**'
       - 'tests/Motus.Core.Tests/*ReferenceTests.cs'
       - 'src/Motus.Construction/Structures/**'
+      - 'src/Motus.Construction/Bamboo/BambooBuildSearch*.cs'
+      - 'src/Motus.Construction/AssemblyPlanner.cs'
+      - 'tests/Motus.Core.Tests/BambooTrussTests.Stability.cs'
 
 permissions:
   contents: read
@@ -41,6 +44,6 @@ jobs:
         if: always()
         run: |
           ./scripts/build-native-stub.sh
-          dotnet test tests/Motus.Core.Tests/Motus.Core.Tests.csproj -c Release --filter "FullyQualifiedName~StructuralReferenceTests|FullyQualifiedName~LinearFrameReferenceTests|FullyQualifiedName~MemberPeakReferenceTests|FullyQualifiedName~PayloadTransferReferenceTests|FullyQualifiedName~ClearanceReferenceTests|FullyQualifiedName~StructuralDomainTests|FullyQualifiedName~MultiGripTests|FullyQualifiedName~LinearFrameTests|FullyQualifiedName~ExactNarrowPhaseTests" --logger "console;verbosity=detailed"
+          dotnet test tests/Motus.Core.Tests/Motus.Core.Tests.csproj -c Release --filter "FullyQualifiedName~StructuralReferenceTests|FullyQualifiedName~LinearFrameReferenceTests|FullyQualifiedName~MemberPeakReferenceTests|FullyQualifiedName~PayloadTransferReferenceTests|FullyQualifiedName~ClearanceReferenceTests|FullyQualifiedName~StructuralDomainTests|FullyQualifiedName~MultiGripTests|FullyQualifiedName~LinearFrameTests|FullyQualifiedName~ExactNarrowPhaseTests|FullyQualifiedName~BuildSearch_WithStabilityCheck|FullyQualifiedName~BuildSearch_StabilityCheck|FullyQualifiedName~OptimisationRestoresTheWinningWarrenMotionAfterBacktracking" --logger "console;verbosity=detailed"
         env:
           MOTUS_NATIVE_STUB: "1"
