@@ -23,6 +23,31 @@ public class CorotationalReferenceTests
     }
 
     [Fact]
+    public void CentredGravityMatchesSinglePointForce()
+    {
+        var model = Beam(8).Model with { Gravity = (0,1,0) };
+        var frame = PreparedFrame.Prepare(model);
+        var mass = new PreparedFrame.MountedMass("AB",1,1,new(1,0,0),new(1,0,0));
+        var direct = frame.CorotationalIncrement(frame.Solve(new[] { new MemberWrench("AB",1,0,1,0) }));
+        var result = frame.MountedGravityIncrement(mass);
+        Assert.InRange(Math.Abs(result.PeakM-direct.PeakM),0,1e-6);
+        Assert.Equal(0.0,frame.MountedGravityIncrement(mass with { Kg=0 }).PeakM);
+        Assert.Throws<ArgumentException>(()=>frame.MountedGravityIncrement(mass with { Kg=double.NaN }));
+    }
+
+    [Fact]
+    public void EccentricGravityRotatesWithSection()
+    {
+        var frame = PreparedFrame.Prepare(Beam(4).Model with { Gravity = (0,-1,0) });
+        var mass = new PreparedFrame.MountedMass("AB",1,2,new(1,0,0),new(1,0,1));
+        var q = new double[30];
+        q[9] = Math.PI/3;
+        var state = frame.MountedState(mass,q);
+        Assert.Equal(1.0,state.Moment.X,9);
+        Assert.Equal(-Math.Sqrt(3)/2,state.Centre.Y,9);
+    }
+
+    [Fact]
     public void TwistAndZeroIncrement()
     {
         var frame = Beam(4);

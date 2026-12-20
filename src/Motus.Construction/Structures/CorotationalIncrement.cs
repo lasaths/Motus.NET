@@ -4,7 +4,7 @@ public sealed partial class PreparedFrame
 {
     internal sealed record IncrementResult(double[] U, double PeakM, double Residual, int Iterations);
 
-    readonly record struct Vec3D(double X, double Y, double Z)
+    internal readonly record struct Vec3D(double X, double Y, double Z)
     {
         public static Vec3D operator +(Vec3D a, Vec3D b) => new(a.X+b.X,a.Y+b.Y,a.Z+b.Z);
         public static Vec3D operator -(Vec3D a, Vec3D b) => new(a.X-b.X,a.Y-b.Y,a.Z-b.Z);
@@ -49,8 +49,47 @@ public sealed partial class PreparedFrame
         return new(chord.Length-e.L,Log(a),Log(b));
     }
 
+    internal sealed record MountedMass(string Member, double T, double Kg, Vec3D Base, Vec3D Centre);
+    internal sealed record GravityState(Vec3D Mount, Vec3D Centre, Vec3D Moment, Vec3D Point);
+
+    // Interpolate the section with the same Hermite operators used for linear point loads.
+    // The base and mass centre are reference world coordinates at a fixed joint posture.
+    internal GravityState MountedState(MountedMass mass, double[] u)
+    {
+        var (index, xi) = Locate(mass.Member,mass.T);
+        var e = elements[index];
+        var (n,dn) = Shape(xi,e.L);
+        var local = new double[12];
+        Array.Copy(u,6*e.A,local,0,6);
+        Array.Copy(u,6*e.B,local,6,6);
+        local = FrameKernel.MultiplyVec(e.T,local);
+        Vec3D World(double[,] matrix)
+        {
+            var a = FrameKernel.MultiplyVec(matrix,local);
+            var b = RotateBack(e.T,a[0],a[1],a[2]);
+            return new(b[0],b[1],b[2]);
+        }
+        var a = new Vec3D(e.Start.X,e.Start.Y,e.Start.Z);
+        var b = new Vec3D(e.End.X,e.End.Y,e.End.Z);
+        var reference = a+(b-a)*xi;
+        var point = reference+World(n);
+        var angle = World(dn);
+        var mount = point+(mass.Base-reference).Turn(angle);
+        var centre = mount+(mass.Centre-mass.Base).Turn(angle);
+        var (gx,gy,gz) = Model.Gravity;
+        return new(mount,centre,(centre-point).Cross(new Vec3D(gx,gy,gz)*mass.Kg),point);
+    }
+
+    internal IncrementResult MountedGravityIncrement(MountedMass mass, int steps = 12)
+    {
+        if (!double.IsFinite(mass.Kg) || mass.Kg < 0 || !double.IsFinite(mass.T) ||
+            mass.T < 0 || mass.T > 1 || !double.IsFinite(mass.Base.Length+mass.Centre.Length))
+            throw new ArgumentException("Invalid mounted mass, station or pose.");
+        return CorotationalIncrement(SelfWeight!,steps,40,mass);
+    }
+
     // Fixed equivalent nodal loads about the retained linear construction equilibrium.
-    internal IncrementResult CorotationalIncrement(FrameSolution loaded, int steps = 12, int cap = 40)
+    internal IncrementResult CorotationalIncrement(FrameSolution loaded, int steps = 12, int cap = 40, MountedMass? mass = null)
     {
         if (steps < 1 || cap < 1) throw new ArgumentOutOfRangeException();
         if (loaded.Frame != this || SelfWeight is not { } initial || Status != FrameStatus.Success)
@@ -83,6 +122,54 @@ public sealed partial class PreparedFrame
                 delta[d] = loaded.U[idx]-q[idx];
             }
             Scatter(external,e.A,e.B,FrameKernel.MultiplyVec(e.Kg,delta));
+        }
+
+        if (mass != null && !ReferenceEquals(loaded,initial))
+            throw new ArgumentException("Mounted gravity replaces the applied robot wrench.");
+        double fraction = 0;
+        // Differentiate the gravity potential on the twelve DOFs of the attachment
+        // element. The same potential is evaluated on every line-search trial.
+        double GravityEnergy(double[] u, double[]? gradient, StiffnessFactor? tangent)
+        {
+            if (mass is null || fraction == 0 || mass.Kg == 0) return 0;
+            var e = elements[Locate(mass.Member,mass.T).Ei];
+            var (gx,gy,gz) = Model.Gravity;
+            var force = new Vec3D(gx,gy,gz)*(mass.Kg*fraction);
+            double Potential() => -force.Dot(MountedState(mass,u).Centre-mass.Centre);
+            var value = Potential();
+            if (gradient == null) return value;
+            int Id(int i) => (i<6 ? e.A : e.B)*6+i%6;
+            double H(int i) => 1e-4*(i%6<3 ? e.L : 1);
+            double Sample(int i,int di,int j,int dj)
+            {
+                var a = Id(i); var b = Id(j);
+                var x = u[a]; var y = u[b];
+                try
+                {
+                    u[a] += di*H(i);
+                    u[b] += dj*H(j);
+                    return Potential();
+                }
+                finally { u[a]=x; u[b]=y; }
+            }
+            for (int i=0;i<12;i++)
+            {
+                var row = map[Id(i)];
+                if (row<0) continue;
+                var plus = Sample(i,1,i,0); var minus = Sample(i,-1,i,0);
+                gradient[Id(i)] += (plus-minus)/(2*H(i));
+                if (tangent == null) continue;
+                tangent.Add(row,row,(plus+minus-2*value)/(H(i)*H(i)));
+                for (int j=0;j<i;j++)
+                {
+                    var col = map[Id(j)];
+                    if (col<0) continue;
+                    var entry = (Sample(i,1,j,1)+Sample(i,-1,j,-1)-Sample(i,-1,j,1)-Sample(i,1,j,-1))/(4*H(i)*H(j));
+                    tangent.Add(row,col,entry);
+                    tangent.Add(col,row,entry);
+                }
+            }
+            return value;
         }
 
         double Assemble(double[] u, double[]? gradient, StiffnessFactor? tangent)
@@ -143,7 +230,7 @@ public sealed partial class PreparedFrame
                             tangent.Add(map[row],map[Global(j)],sign*(j<3 ? -1 : 1)*k[Index(i),Index(j)]);
                 }
             }
-            return total;
+            return total + GravityEnergy(u,gradient,tangent);
         }
 
         Assemble(q,baseline,null);
@@ -151,6 +238,7 @@ public sealed partial class PreparedFrame
         double residual = 0;
         for (int step=1;step<=steps;step++)
         {
+            fraction = (double)step/steps;
             var target = baseline.Select((v,i)=>v+external[i]*step/steps).ToArray();
             for (int it=0;;it++)
             {

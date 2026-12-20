@@ -124,6 +124,19 @@ public partial class BambooTrussTests
         var direct = bare.Solve(new[] { point });
         _out.WriteLine($"MD unstaged nodal {PreparedFrame.NodalPeak(direct.U)*1000:G10} mm, bound {direct.MaxTranslationM*1000:G10} mm");
         Assert.Equal(staged.SelfWeight!.U, staged.CorotationalIncrement(staged.SelfWeight!).U);
+        var key = build.Keys[worst.KeyIndex];
+        var previous = build.Keys[worst.KeyIndex-1];
+        Assert.Equal("L",key.Base);
+        var joints = previous.Q.Select((v,i)=>v+(key.Q[i]-v)*worst.SegmentFraction).ToArray();
+        var com = BambooGripKinematics.UniformCom(BambooGripKinematics.Gripper.L,joints);
+        var b = key.BaseWorld!;
+        double World(int i) => b[i]*com.X+b[i+1]*com.Y+b[i+2]*com.Z+b[i+3];
+        var mounted = new PreparedFrame.MountedMass(point.MemberId,point.T,15,
+            new(b[3],b[7],b[11]),new(World(0),World(4),World(8)));
+        var nominal = staged.MountedState(mounted,new double[original.U.Length]);
+        Assert.Equal(27.622425,nominal.Moment.X,5);
+        Assert.Equal(-5.315699,nominal.Moment.Z,5);
+        var gravityResults = new List<object>();
         foreach (var kg in new[] { 1,5,10,15 })
         {
             var scale = kg/15.0;
@@ -134,8 +147,20 @@ public partial class BambooTrussTests
             var nonlinear = staged.CorotationalIncrement(linear);
             _out.WriteLine($"MD {kg} kg: staged nodal {PreparedFrame.NodalPeak(linear.U)*1000:G10} mm, bound {linear.MaxTranslationM*1000:G10} mm, nonlinear nodal {nonlinear.PeakM*1000:G10} mm, residual {nonlinear.Residual:G5}, iterations {nonlinear.Iterations}");
             Assert.InRange(nonlinear.Residual,0,2e-6);
+            var mass = mounted with { Kg = kg };
+            var coupled = staged.MountedGravityIncrement(mass);
+            var state = staged.MountedState(mass,coupled.U);
+            Assert.InRange(coupled.Residual,0,2e-6);
+            Assert.Equal((mass.Centre-mass.Base).Length,(state.Centre-state.Mount).Length,10);
+            Assert.Equal(kg*9.81*(state.Centre.Z-state.Point.Z),state.Moment.X,8);
+            Assert.Equal(-kg*9.81*(state.Centre.X-state.Point.X),state.Moment.Z,8);
+            gravityResults.Add(new { kg, coupled.PeakM, coupled.Residual, coupled.Iterations, state });
+            _out.WriteLine($"Gravity {kg} kg peak {coupled.PeakM*1000:F6} mm, Mx {state.Moment.X:F6}, Mz {state.Moment.Z:F6} Nm, residual {coupled.Residual:G5}");
             if (kg==15)
             {
+                Assert.True(coupled.PeakM > limits.MaxDeflectionM);
+                Assert.True((state.Moment-nominal.Moment).Length > .01);
+                Assert.InRange(Math.Abs(staged.MountedGravityIncrement(mass,24).PeakM-coupled.PeakM),0,1e-6);
                 Assert.True(nonlinear.PeakM > limits.MaxDeflectionM);
                 var fine = staged.CorotationalIncrement(linear,24);
                 Assert.InRange(Math.Abs(fine.PeakM-nonlinear.PeakM),0,1e-6);
@@ -146,6 +171,8 @@ public partial class BambooTrussTests
         {
             Directory.CreateDirectory(directory);
             File.WriteAllText(Path.Combine(directory, "warren-15kg-over-limit.json"), replay);
+            File.WriteAllText(Path.Combine(directory,"md-mounted-gravity.json"),
+                System.Text.Json.JsonSerializer.Serialize(new { worst.KeyIndex, worst.SegmentFraction, nominal, gravityResults }));
             var comparison = new
             {
                 point,
