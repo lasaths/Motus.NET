@@ -41,6 +41,6 @@ jobs:
         if: always()
         run: |
           ./scripts/build-native-stub.sh
-          dotnet test tests/Motus.Core.Tests/Motus.Core.Tests.csproj -c Release --filter "FullyQualifiedName~StructuralReferenceTests|FullyQualifiedName~LinearFrameReferenceTests|FullyQualifiedName~MemberPeakReferenceTests|FullyQualifiedName~PayloadTransferReferenceTests" --logger "console;verbosity=detailed"
+          dotnet test tests/Motus.Core.Tests/Motus.Core.Tests.csproj -c Release --filter "FullyQualifiedName~StructuralReferenceTests|FullyQualifiedName~LinearFrameReferenceTests|FullyQualifiedName~MemberPeakReferenceTests|FullyQualifiedName~PayloadTransferReferenceTests|FullyQualifiedName~ClearanceReferenceTests" --logger "console;verbosity=detailed"
         env:
           MOTUS_NATIVE_STUB: "1"
