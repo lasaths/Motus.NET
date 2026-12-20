@@ -1,0 +1,129 @@
+# Structural development roadmap
+
+**Objective.** Given a target assembly, robot, tools, stock and engineering limits, find a sequence and motion that satisfy every required check through construction, including temporary states. If the search cannot demonstrate feasibility, report the governing failure or uncertainty and the search limits.
+
+**Status.** Planning proposal for the experimental track. Baseline reviewed at [4a213ab](https://github.com/lasaths/Motus.NET/commit/4a213ab37d63da6bf1b7e6c8beb4fee12d273d60). S10–S27 continue the [nine coverage areas](structures/limitations.md). They are work identifiers, independent of [product milestones](roadmap.md) and release versions. All remain open until evidence is recorded. No controller integration or hardware authorisation is in scope.
+
+## Start here on every task
+
+1. Read [AGENTS.md](../AGENTS.md), [analysis and assumptions](structural-analysis.md), [engineering API](structures/README.md), [validation](structures/validation.md) and [limitations](structures/limitations.md). Check current master, open PRs and fixtures before assigning new work. A branch, demo or proposed interface is not a shipped feature.
+2. Select one unchecked deliverable below with satisfied prerequisites. Start with **S10.1** unless evidence already exists. State the affected physical assumptions, units, failure mode and expected observation in the PR.
+3. Add a failing case or independent reference first. Keep construction behaviour opt-in and preserve public APIs and default replay. Do not regenerate golden outputs merely to resolve a disagreement.
+4. Record the command, platform, input revision, tolerance rationale, observed error, limitations and PR link in the evidence table. Update the coverage and validation docs with changed behaviour. Only mark an item complete after review and merge.
+
+## Baseline and gaps
+
+| Existing work to reuse | Gap to close |
+| --- | --- |
+| [Frame and staging code](../src/Motus.Construction/Structures) includes 3D linear beams, springs, releases, staged loads, multi-grip equilibrium, linear buckling and an optional drift correction. | Establish a validity envelope per formulation. The drift correction holds axial forces fixed and does not update contact geometry or grip sharing. |
+| [PyNite fixtures](../tests/fixtures/structures/reference_cases.json) cover cantilever, L-frame, portal, dual grip, release, spring support and stages. [SciPy cases](structures/validation.md) cover 24 planar combinations. | Map what is compared, including support reactions and signs. A numerical comparison does not establish physical joint stiffness or grip capacity. |
+| [Verification](../src/Motus.Construction/Structures/Design/Verification.cs) checks configured elastic criteria. There are three manufacturer I/H profiles and parametric sections. | Section properties, yield strength, connection capacity and code resistance are different inputs. Eurocode resistance remains unsupported. |
+| [AssemblyPlanner](../src/Motus.Construction/AssemblyPlanner.cs) searches bamboo sequences and can screen structural states. [Optimisation](structural-analysis.md#multi-objective-assembly-optimisation) ranks confirmed paths for a fixed design. Section studies vary designs for fixed cases. | Regenerate handling geometry, contacts, loads and paths when a design changes. Recheck the *physical* displaced geometry before accepting a candidate. |
+| Existing collision replay, optional rigid segment checks and structural sampling answer different questions. | A rigid-path certificate does not cover moving obstacles or a deforming support. Display the coverage of each result separately. |
+
+Follow [ADR 0003](adr/0003-deformation-aware-assembly.md), [ADR 0004](adr/0004-deformation-aware-assembly-core.md) and [ADR 0005](adr/0005-structural-design-boundaries.md). Reuse Core for states, units and trajectories, Geometry for transforms, kinematics and collision, Presets for robot data and Construction for structural analysis and planning. Keep design verification independent of the solver. Viewers and Grasshopper consume solved fields. Add no new library or parallel robot model for this plan.
+
+## First integrated milestone
+
+**Prove that deformation can change the plan.** Begin with a small deterministic fixture before the Warren truss. A full catalogue, nonlinear solver and dynamic simulation are separate work streams. The first experiment is limited to declared linear, small-displacement, quasi-static assumptions with known supports, loads and grip capacities.
+
+- [ ] **S10.1 — Evidence inventory.** In [validation.md](structures/validation.md), map each reference case to the degrees of freedom, load types, quantities actually asserted, units, tolerance and omitted effects. Reproduce the committed results. Explain differences between reference and Motus idealisations, especially the stiff-link grip approximation. Open a failing regression for each unexplained discrepancy.
+- [ ] **S10.2 — Displacement oracle.** Add a closed-form beam case with an interior maximum and a rigid translation case. Verify absolute translation, member chord deviation, rotation and governing location independently. Rotate the model and loads together. Check invariant magnitudes and transformed reactions. Include a mechanism that must fail explicitly.
+- [ ] **S13.1 + S16.1 — State and loads.** Use a fixed support, a known robot mass, an eccentric payload and a defined attachment. Record external forces and moments about a common origin, grip reactions and residuals. Transfer the payload between support and grip without counting gravity twice or losing it.
+- [ ] **S17.1 — Clearance counterexample.** Use two parallel faces with known relative normal motion. Synthetic fixture values of 15 mm nominal gap, 12 mm closure and 5 mm required clearance give 3 mm remaining and a failed check. Verify the fixture is within its model assumptions. Repeat with zero load, reversed displacement and equal rigid translation of both faces. Compare exact geometric distance with the independent result. Never subtract a scalar maximum displacement from every clearance.
+- [ ] **S17.2 — Planner response.** Reject the original path, find a deterministic alternative or report bounded search exhaustion, then replay from fresh state. Include a case with no acceptable candidate. Record the first failed stage, time, bodies, measured gap and limit. Changing visual amplification must leave all verdicts identical.
+- [ ] **S19.1 + S25.1 — Warren replay.** Repeat with a supported bamboo build including a clamp swap, placement and release. Compare nominal and coupled results, report the critical intermediate state and preserve the default shipped plan. Show the same sample and units in the report and viewer.
+- [ ] **S20.1 — Independent transfer case.** Use an externally supported UR10e handling a steel member. Model robot base reactions separately from the loads actually transmitted into the assembly. Compare two section orientations and regenerate the grasp, path and collision geometry for each. The web demo alone cannot verify this.
+
+These slices establish a working loop. They do not close every phase below.
+
+## Calculation and acceptance contract
+
+For each candidate, consider the initial state, approaches, every change of support or ownership, pre- and post-event equilibrium, motion intervals, temporary connections, fastening, release and the final structure. An acceptable final structure cannot compensate for a failed intermediate state.
+
+1. Freeze the design, active topology, reference geometry, support conditions, load case, time, robot state and allowed contact pairs for the trial. Carry forward construction history exactly once. Discard trial state on rejection.
+2. Derive link and payload loads from the actual pose and mass properties. Resolve relative frames at the active grips. Report missing mass, stiffness or capacity separately from an explicitly specified zero.
+3. Solve equilibrium, update physical member and attachment frames, recompute robot base, reach, reactions and any constrained joint solution. Update displacements relative to the reference state, never by adding the same deflection repeatedly. At fixed joint coordinates evaluate the resulting tool error. For a fixed world target re-solve IK and recheck joint limits and branch continuity.
+4. Iterate until scaled force, moment, translation, rotation and contact compatibility residuals all meet recorded tolerances. Define absolute floors, maximum iterations and handling of oscillation, singularity, invalid numbers and loss of contact before testing. A converged geometric iteration does not establish that the underlying structural theory is applicable.
+5. Apply required structural, stability, attachment, effort, reach, tracking and collision checks to the same converged state. Use section geometry, physical deformation and current workpiece ownership. Limit contact exemptions to named bodies and events. Use conservative broad-phase rejection and exact narrow-phase checks. Bound curved-member discretisation error or report the clearance as unresolved.
+6. Refine near events, low clearance and rapidly varying response. Record sample spacing and unchecked intervals. Report **sampled** unless a conservative bound covers robot and structure motion throughout each interval. If continuous evidence is requested but unavailable, return an unsupported or unresolved result.
+7. Replay a selected candidate with fresh state, bypassing search shortcuts. Persist the input fingerprint, solver settings, section sources, governing sample, utilisation components and failure diagnostics. Cross-check playback against the solved matrices.
+
+### Limits and status
+
+- Use SI internally. Always report maximum absolute translation in metres, its position, stage, case and time. Apply the configured project threshold through the appropriate API (`MaxDeflectionM` in assembly stability or `MaxTranslationM` in design verification). Keep the chord-relative limit `L / SpanDivisor` independent. A rigidly displaced straight member can have zero chord deviation and excessive travel.
+- Preserve `Passed`, `Failed`, `Unsupported`, `InsufficientData` and `NumericalFailure`. Only explicit passes satisfy required checks. Keep disabled criteria visible as omitted. A missing required limit must not produce a pass. Report the first failure and worst result separately. Neither `CollisionFree` nor `PeakUtilisation` alone establishes feasibility.
+- Distinguish a rejected candidate, incomplete input, numerical failure, unsupported behaviour and exhausted search. No solution found within a budget is not proof of impossibility.
+- Changes to sections, roll, topology, loads, contacts, grip, supports, task order, solver settings or criteria invalidate affected results. Reuse a factor only for identical stiffness and constraints. Test warm versus cold evaluation and rollback. Avoid concurrent use of process-wide bamboo planning state.
+
+## Work packages and completion tests
+
+Dependencies below apply to the capability under test. Early prototypes can use explicitly restricted inputs. Each acceptance test needs a passing case, a failing or unsupported case and reproducible evidence.
+
+### A. Mechanics and design data
+
+| ID | Depends on | Deliverable and exit test |
+| --- | --- | --- |
+| S10 Numerical verification | Existing references | Audit local axes, assembly, constraints, reactions, distributed and point loads, torsion, biaxial bending, releases, moving loads and construction history. Compare analytical, independent FE and dense/sparse results. Publish refinement, conditioning and equilibrium residuals for beams, a spatial frame, a truss and a slender column. |
+| S11 Materials and sections | S10 unit and axis conventions | Start with IPE and HE, then IPN, channels, angles, RHS/SHS/CHS, solid and custom sections. Separate geometry, grade and measured properties for steel, aluminium, timber and bamboo. Verify mass, centroid, principal axes, inertia, moduli, shear areas, torsion, warping and shear centre where applicable. Round-trip units and verify rotated asymmetric sections and physical solids. |
+| S12 Design checks | S10, S11 and relevant S13–S14 capabilities | Start with a declared steel scope under EN 1990, 1991 and 1993. Pin edition, jurisdiction, National Annex, combinations and temporary situations. Check SLS and ULS separately, classification, interaction, buckling and connections. Reproduce independently reviewed worked examples and unsupported cases per clause. Track timber and aluminium separately under EN 1995 and 1999. |
+
+For S11–S12 retain original values, unit conversions, document revision, table or clause, licence and reviewer. Use an official source where available. Otherwise require at least three independent sources for numerical data, identify common upstream tables and quarantine disagreements. Secondary sources cannot establish normative requirements. Never infer grades from elasticity, adopt universal displacement limits or redistribute restricted standards text.
+
+### B. Connections, stability and dynamics
+
+| ID | Depends on | Deliverable and exit test |
+| --- | --- | --- |
+| S13 Connections | S10 | Extend releases and springs to eccentric, semi-rigid, partially fastened and removable supports. Verify rigid and pinned limits, transmitted moments, connection activation and release without spurious forces. Distinguish stress-free installation from forced fit. |
+| S14 Nonlinear response | S10, S13 | Verify geometric stiffness and global and local second-order effects before imperfections, corotational members, large rotations and material or connection nonlinearity. Compare equilibrium paths and critical loads with independent solutions. Detect divergence and unstable branches. Do not interpret linear eigenvalues as resistance. |
+| S15 Dynamics | S10, S13, S16 mass model | Validate mass matrices, natural frequencies and mode shapes first. Add acceleration, braking, moving loads, damping and transient response with time-step convergence and energy checks. State when quasi-static screening is inadequate. |
+
+### C. Robot–structure interaction
+
+| ID | Depends on | Deliverable and exit test |
+| --- | --- | --- |
+| S16 Robot loading | S10 and defined supports | Extend existing URDF inertials and multi-grip sharing. Check distributed mass, offsets, payload ownership, joint effort, support reactions and eccentric moments for a pose sweep. Demonstrate total force and moment balance at handoff. |
+| S17 Coupled planning | S10, S13.1, S16.1, verified section geometry | Implement the loop above. Demonstrate a nominal pass becoming a physical clearance failure, a successful alternative, an unresolved iteration and a budget-limited rejection. Require S14 or S15 wherever the simpler assumptions fail. |
+| S18 Grip mechanics | S13, S16, S17 and measured data | Model normal force, friction, slip, local crushing, torsion, compliance and load sharing. Include variable bamboo wall thickness and diameter. Compare with independent grip tests. Reject an otherwise reachable grasp when capacity is exceeded. |
+
+### D. Construction planning
+
+| ID | Depends on | Deliverable and exit test |
+| --- | --- | --- |
+| S19 State transitions | S13, S16, S17 | Track stored, gripped, transported, positioned, temporarily connected, fastened, released and verified states. Support intermediate shared ownership. Verify rollback, support removal, failed fastening and deterministic replay at event boundaries. |
+| S20 General sequencing | S19, relevant S11 and S18 checks | Transfer the Warren case to steel, then timber, space frames, reciprocal and modular assemblies. Search access, insertion, dependencies, temporary support and regrasp choices. Include a feasible final frame with an infeasible erection order. |
+| S21 Multi-robot coordination | S18–S20 | Extend aerial and industrial handoff to simultaneous support, cooperative lift and shared payloads. Validate timing, relative poses, reaction transfer and inter-robot collision at and between ownership changes. |
+
+### E. Optimisation and performance
+
+| ID | Depends on | Deliverable and exit test |
+| --- | --- | --- |
+| S22 Structural choices | S10–S13, S17 | Expand discrete sizing to material, roll, support, connection and topology alternatives. Rebuild mass, grasp surfaces, collision solids and loads. Match exhaustive enumeration on a small benchmark. |
+| S23 Joint optimisation | S20, S22 and applicable S21 | Compare design, order and path together. Normalise mass, time, energy, deformation and embodied carbon against recorded references. Keep mandatory checks hard. Report Pareto alternatives, missing objective data and search budgets. Reproduce scores and dominance from exported results. |
+| S24 Scaling | Profile from S10 onward | Benchmark sparse ordering, incremental updates, factor reuse, bounded caching, parallel independent studies and adaptive checks. Publish runtime and peak memory by model size. Require identical verdicts, deterministic tie-breaking and bounded numerical differences against the reference path. |
+
+### F. Evidence and release
+
+| ID | Depends on | Deliverable and exit test |
+| --- | --- | --- |
+| S25 Visualisation | Begin with S10, add S17 and S19 fields | Show original, physical and amplified geometry, displacement, forces, moments, stress, utilisation, reactions, stability modes and clearance. Select governing stage, member and robot posture. Compare numerical overlays with exported fields. Magnification must never affect analysis or collision. |
+| S26 Physical validation | Design tests alongside S10, S13, S16 and S18 | Progress from beam to connected frame, mounted robot, bamboo grip and instrumented assembly. Define sensors, repeatability, uncertainty and tolerances before measurement. Separate calibration from held-out validation. Publish residuals and limits of applicability. |
+| S27 Supported scope | Evidence for every claimed capability | Publish solver and material coverage, versioned data, reproducible reports, independent engineering review, failure diagnostics, performance and compatibility results. Require ADR, METHODS and tests before changing supported status. Keep unverified capabilities experimental. |
+
+## Verification and handoff
+
+From the repository root, follow the [build instructions](../AGENTS.md#build-and-test) first. Run focused tests during development, then the full suite before merge.
+
+```bash
+dotnet test tests/Motus.Core.Tests/Motus.Core.Tests.csproj -c Release --filter "FullyQualifiedName~StructuralReferenceTests|FullyQualifiedName~LinearFrameReferenceTests|FullyQualifiedName~StructuralDomainTests|FullyQualifiedName~FrameConnectionTests|FullyQualifiedName~FrameBucklingTests|FullyQualifiedName~MultiGripTests"
+dotnet test Motus.NET.slnx -c Release --no-build
+```
+
+See the [planar generator](../scripts/structures/reference_beam.py) and [PyNite generator](../tools/structures/pynite_reference.py). Regenerate references in an isolated checkout, compare against committed fixtures and review changes independently. Preserve Linux x64 shipped-plan equality and cross-platform replay tests. Report skipped tests explicitly.
+
+| Work item | Evidence and scope | Remaining decision |
+| --- | --- | --- |
+| Baseline S10 | [Planar reference tests](../tests/Motus.Core.Tests/StructuralReferenceTests.cs), [PyNite comparisons](../tests/Motus.Core.Tests/LinearFrameReferenceTests.cs), [domain tests](../tests/Motus.Core.Tests/StructuralDomainTests.cs) | Inventory assertions and reproduce on current master. No fresh solver run is claimed by this document. |
+| Next PR | S10.1 evidence inventory and first unverified quantity | Add commit, command, environment, measured residual, acceptance tolerance, reviewer and outstanding risks here. |
+
+**Release policy.** Report progress by demonstrated capability. The original proposed 2.1–3.0 labels overlap existing product work and are not reserved. Assign release numbers through the main roadmap only after evidence review. A passing simulation does not establish regulatory compliance, physical safety or permission to operate hardware.

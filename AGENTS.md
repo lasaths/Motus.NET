@@ -3,6 +3,10 @@
 Notes for AI agents and maintainers working on Motus.NET. Mirrors the conventions in
 [Motus.Grasshopper AGENTS.md](https://github.com/lasaths/Motus.Grasshopper/blob/master/AGENTS.md).
 
+## Structural planning work
+
+For structural analysis, robot loading or deformation-aware assembly, start with the [structural development roadmap](docs/structural-development-roadmap.md). Check its evidence table against master, preserve opt-in behaviour and record the tests and limitations of each completed slice.
+
 ## Engineering bar
 
 - **Clear contracts**: explicit units (rad vs m, `RobotPreset.Family`), and Status / error strings that name the real failure.

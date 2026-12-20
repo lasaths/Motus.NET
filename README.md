@@ -115,6 +115,8 @@ Pass your own `Structure`, `Site`, `Obstacles` or `RobotUrdfXml` on `AssemblyPla
 
 **[Structural engineering API](docs/structures/README.md)** compares rolled steel sections, verifies global and span-relative displacements, and exports deformation plots. See the [validation cases](docs/structures/validation.md) and [limitations](docs/structures/limitations.md).
 
+The [structural development roadmap](docs/structural-development-roadmap.md) tracks the work needed to recheck reach, grip and clearance as the structure deforms during assembly.
+
 **[Multi-objective assembly optimisation](docs/structural-analysis.md#multi-objective-assembly-optimisation)** compares replay-verified sequences and robot paths by estimated duration, peak stress utilisation, maximum displacement and estimated drive energy. Set `Search.Optimisation` alongside `Search.Stability` to enable it. The report includes the first feasible score, the selected cost and the search limits reached.
 
 ## Experimental surface
