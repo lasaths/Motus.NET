@@ -26,5 +26,67 @@ The first case gives a 79.318755 N vertical reaction, equal to 8.0855 kg/m times
 [Domain tests](../../tests/Motus.Core.Tests/StructuralDomainTests.cs) exercise conditioning, sparse buckling, parallel right-hand sides, staged robot loading, deterministic selection, unavailable checks, SI conversions and SVG parsing.
 Existing frame tests cover beam solutions, connection releases, construction history and Euler buckling.
 
-This comparison covers linear planar bending only.
-Independent 3D torsion, geometric nonlinearity, joint compliance, multi-grip experiments and physical steel or bamboo assemblies remain unvalidated.
+The planar cases assert midpoint Uy, tip Rz, root Fy and root Mz.
+The 24 cases give 192 scalar comparisons across the two storage modes.
+
+## Spatial frame comparisons
+
+[LinearFrameReferenceTests](../../tests/Motus.Core.Tests/LinearFrameReferenceTests.cs)
+reads the [case definitions](../../tests/fixtures/structures/reference_cases.json)
+and compares Motus with [PyNite outputs](../../tests/fixtures/structures/reference_pynite.csv).
+Each displacement row checks global Ux, Uy, Uz (m) and Rx, Ry, Rz (rad).
+Each reaction row checks Fx, Fy, Fz (N) and Mx, My, Mz (N·m).
+All seven cases include tube self-weight along negative global Z.
+Positions along members are fractions measured from the first end.
+Listed supports are fixed in all six degrees of freedom unless specified.
+
+| Case | Restraints and additional loading | Displacements | Reactions |
+| --- | --- | --- | --- |
+| cantilever | A fixed. Force and moment in all three axes at 0.37 AB, including axial torque | B | A |
+| lframe | A fixed. Force on AB at 0.25 and vertical force with three moments at 0.6 BC | B, C | A |
+| portal | A and D fixed. Y and Z forces and Y moment at 0.3 BC | B, C | A, D |
+| dualgrip | A and B fixed. Eccentric 5 kg payload at grips 0.3 and 0.7 AB | G0, G1 | A, B |
+| released | Portal loading plus X force at 0.5 AB. Local Ry and Rz released at both BC ends | B, C | A, D |
+| springsupport | A fixed. C restrains Ux with springs in Uz (20 000 N/m) and Rx (800 N·m/rad). Y force on AB and Z force on BC | B, C | A, C |
+| staged | A and D fixed. Introduce AB and BC, then CD, adding only new self-weight each time. Apply −100 N in Z at midspan BC | B, C | A, D |
+
+For each of 25 rows, split the six components into two triples by unit.
+Each absolute error must be at most the largest absolute reference component
+in its triple times 10⁻⁶ (10⁻⁴ for dualgrip). A zero triple requires exact
+agreement. These 150 assertions check selected responses. The staged case
+checks accumulated output only.
+
+The [PyNite generator](../../tools/structures/pynite_reference.py) connects
+the mass centre to both grips using massless members with elastic and shear
+moduli multiplied by 10⁶. Motus uses rigid-body equilibrium for one iteration
+on the undeformed structure and interpolates grip motion. Finite link compliance
+and numerical conditioning limit agreement. The larger tolerance applies only
+to this approximation. Individual grip loads remain unchecked.
+
+## Reproduction
+
+Run in a clean Python 3.12 environment with the repository .NET SDKs on Linux.
+
+```bash
+python -m pip install numpy==2.4.3 scipy==1.17.0 PyNiteFEA==3.3.0
+python scripts/structures/check_references.py
+./scripts/build-native-stub.sh
+MOTUS_NATIVE_STUB=1 dotnet test tests/Motus.Core.Tests/Motus.Core.Tests.csproj -c Release --filter "FullyQualifiedName~StructuralReferenceTests|FullyQualifiedName~LinearFrameReferenceTests" --logger "console;verbosity=detailed"
+```
+
+The Python check compares regenerated values with stored values in a temporary
+workspace using the same acceptance limits. The .NET tests independently compare
+Motus with the stored values. Neither command refreshes the fixtures.
+
+[Linux run at 6149ad3](https://github.com/lasaths/Motus.NET/actions/runs/50608565383/job/156159470258)
+reproduced all 49 rows with zero differences at stored precision.
+All 25 focused .NET tests passed. The largest spatial error divided by its
+triple scale was 7.41 × 10⁻⁵ at dualgrip support B. Outside dualgrip it was
+5.90 × 10⁻¹¹ at staged support A. The planar tests report acceptance bounds only.
+
+## Remaining limits
+
+Endpoint responses under combined torsion and bending do not isolate torsional
+stiffness. These comparisons do not verify the maximum displacement along a
+member or its location, local stresses, geometric nonlinearity, general joint
+compliance or physical behaviour of grips, steel frames or bamboo assemblies.

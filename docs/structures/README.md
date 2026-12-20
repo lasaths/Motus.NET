@@ -92,4 +92,4 @@ Sparse Cholesky stores the lower triangle in sorted columns and introduces fill 
 It uses the same relative pivot test as the dense solver.
 Buckling and second-order tangent calculations still allocate dense matrices.
 
-See [catalogue sources](catalogue.md), [validation](validation.md) and [remaining work](limitations.md).
+See [catalogue sources](catalogue.md), [validation](validation.md), [module dependencies](dependencies.md) and [remaining work](limitations.md).
