@@ -7,12 +7,31 @@ base, output = sys.argv[1:]
 Path(output).mkdir(parents=True, exist_ok=True)
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel="chrome", args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader"])
+    # Hold the boot script back so even a fast runner can inspect the startup shell.
+    for motion in ("no-preference", "reduce"):
+        startup = browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion=motion)
+        startup.route("**/_framework/blazor.webassembly.js", lambda route: route.abort())
+        startup.goto(f"{base}/bamboo/")
+        loader = startup.get_by_role("status").filter(has_text="Loading Motus Viewer")
+        loader.wait_for()
+        mark = loader.locator(".app-loading-mark")
+        startup.wait_for_function("document.querySelector('.app-loading-mark').naturalWidth > 0")
+        assert mark.evaluate("el => getComputedStyle(el).animationName") == (
+            "none" if motion == "reduce" else "app-loading-reveal"
+        )
+        startup.evaluate("document.documentElement.style.setProperty('--blazor-load-percentage', '50%')")
+        assert loader.locator(".app-loading-fill").evaluate("el => el.offsetWidth * 2 === el.parentElement.offsetWidth")
+        if motion == "no-preference":
+            startup.screenshot(path=f"{output}/startup-phone.png")
+        startup.close()
+    print("startup: branding, progress and reduced motion verified")
     for route in ("bamboo", "bamboo-truss", "ur10e"):
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         page.on("pageerror", lambda error: print(error))
         page.goto(f"{base}/{route}/")
         canvas = page.locator("#viewport canvas")
         canvas.wait_for(timeout=60000)
+        assert page.locator(".app-loading").count() == 0
         if route != "ur10e":
             page.locator('#viewport canvas[data-motus-pose="ready"]').wait_for(timeout=60000)
         page.evaluate("document.fonts.ready")
