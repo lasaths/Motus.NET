@@ -32,15 +32,14 @@ with sync_playwright() as pw:
                     ...camera.matrixWorld.elements, ...camera.projectionMatrix.elements];
             };
         }""")
-        # Sample the 3D housing materials, not just the accompanying text indicators.
+        # Check all gripper parts, including pads and knuckles, rather than only the housing.
         page.evaluate("""() => {
             window.testGrip = {};
             THREE.Mesh.prototype.onBeforeRender = function() {
-                const key = {"L-grip body": "L-grip", "R-grip carriage": "R-grip"}[this.name] ||
-                    (this.parent?.name === "robotiq_base" ? "Gripper" : null);
-                if (!key) return;
+                const part = this.parent?.name?.startsWith("robotiq_") ? this.parent.name : this.name;
+                if (!/^(robotiq_|[LR]-grip )/.test(part)) return;
                 const material = this.userData.baseMat || this.material;
-                window.testGrip[key] = (material.uniforms?.pigment.value || material.color).getHex();
+                window.testGrip[part] = (material.uniforms?.pigment.value || material.color).getHex();
             };
         }""")
 
@@ -49,9 +48,16 @@ with sync_playwright() as pw:
             badge.wait_for()
             assert badge.locator(".grip-state-word").inner_text().lower() == state
             page.wait_for_function("""([name, state]) => {
-                const colour = getComputedStyle(document.documentElement)
-                    .getPropertyValue('--motus-grip-' + state).trim();
-                return window.testGrip[name] === new THREE.Color(colour).getHex();
+                const style = getComputedStyle(document.documentElement);
+                const hex = token => new THREE.Color(style.getPropertyValue(token).trim()).getHex();
+                const parts = Object.entries(window.testGrip).filter(([part]) =>
+                    part.startsWith(name === 'Gripper' ? 'robotiq_' : name + ' '));
+                if (parts.length !== (name === 'Gripper' ? 10 : 4)) return false;
+                return parts.every(([part, actual]) => {
+                    const openToken = /finger| (jaw|rail)/.test(part) ? '--motus-robot-contact' :
+                        /knuckle|adapter/.test(part) ? '--motus-robot-joint' : '--motus-grip-open';
+                    return actual === hex(state === 'closed' ? '--andura-color-text' : openToken);
+                });
             }""", arg=[name, state])
 
         if route == "ur10e":

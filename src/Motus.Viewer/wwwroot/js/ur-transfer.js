@@ -13,7 +13,9 @@ export async function create(view, names, boxes) {
     camera.up.set(0, 0, 1);
     const renderer = new T.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    renderer.setClearColor(0x000000);
+    const style = getComputedStyle(document.documentElement);
+    const ink = role => style.getPropertyValue('--andura-color-' + role).trim();
+    renderer.setClearColor(ink('void'));
     view.appendChild(renderer.domElement);
     const links = names.map(name => {
         const node = new T.Group();
@@ -23,14 +25,17 @@ export async function create(view, names, boxes) {
         return node;
     });
     const nodes = Object.fromEntries(links.map(n => [n.name, n]));
-    const clay = color => new T.MeshPhongMaterial({ color, shininess: 12, specular: 0x19191d });
-    const style = getComputedStyle(document.documentElement);
+    const clay = color => new T.MeshPhongMaterial({ color, shininess: 12, specular: ink('surface-lift') });
     const robot = role => clay(style.getPropertyValue('--motus-robot-' + role).trim());
-    const body = robot('body'), joint = robot('joint'), contact = robot('contact');
+    const body = robot('body'), joint = robot('joint');
     const gripColour = state => style.getPropertyValue('--motus-grip-' + state).trim();
-    const gripOpen = gripColour('open'), gripClosed = gripColour('closed');
-    const toolHousing = clay(gripOpen);
-    const white = clay(0xe9e7e2), grey = clay(0x474853), gold = clay(0xf0af42);
+    const gripClosed = new T.Color(gripColour('closed'));
+    // Keep the Robotiq materials separate from the UR arm's shared joint material.
+    const toolHousing = clay(gripColour('open')), toolJoint = robot('joint'), toolContact = robot('contact');
+    const gripMaterials = [toolHousing, toolJoint, toolContact].map(material => ({
+        material, open: material.color.clone()
+    }));
+    const stationMark = clay(ink('text')), station = clay(ink('3d-edge')), workpiece = clay(ink('3d-joint-line'));
     function mesh(parent, geometry, material, x, y, z) {
         const obj = new T.Mesh(geometry, material);
         obj.position.set(x, y, z);
@@ -50,27 +55,27 @@ export async function create(view, names, boxes) {
         offset += indices*4;
         geometry.computeVertexNormals();
         const material = name === 'robotiq_base' ? toolHousing :
-            /^robotiq_.*finger/.test(name) ? contact :
-            /shoulder|wrist_2|knuckle|adapter/.test(name) ? joint : body;
+            name.startsWith('robotiq_') ? (name.includes('finger') ? toolContact : toolJoint) :
+            /shoulder|wrist_2/.test(name) ? joint : body;
         mesh(nodes[name], geometry, material, 0, 0, 0);
     }
     if (offset !== data.byteLength || parts.length !== 17) throw new Error('Invalid CAD assembly');
     view.dataset.cadLinks = String(parts.length);
     const objects = new Map(boxes.map(b => [b.name,
-        box(scene, b.name === 'block' ? gold : grey, b.size, b.position)]));
+        box(scene, b.name === 'block' ? workpiece : station, b.size, b.position)]));
     const block = objects.get('block');
     for (const b of boxes.filter(b => b.name !== 'block')) {
         const [x,y,z] = b.position;
-        mesh(scene, new T.RingGeometry(.094,.097,64), white, x,y,z+b.size[2]/2+.0002);
+        mesh(scene, new T.RingGeometry(.094,.097,64), stationMark, x,y,z+b.size[2]/2+.0002);
     }
-    scene.add(new T.HemisphereLight(0xfffaff, 0x88879c, .66));
+    scene.add(new T.HemisphereLight(ink('text'), ink('muted'), .66));
     function light(color, power, x,y,z) {
         const lamp = new T.DirectionalLight(color, power);
         lamp.position.set(x,y,z);
         scene.add(lamp);
     }
-    light(0xfff4ea,.53, 1,-2,4);
-    light(0xe1e0ff,.35,-2,2,1);
+    light(ink('text'),.53, 1,-2,4);
+    light(ink('text'),.35,-2,2,1);
 
     let yaw, elevation, scale, tracking = false;
     const target = new T.Vector3(), tool = new T.Vector3();
@@ -132,7 +137,8 @@ export async function create(view, names, boxes) {
     return {
         show(frame, follow, closed) {
             tracking = follow;
-            toolHousing.color.set(closed ? gripClosed : gripOpen);
+            for (const { material, open } of gripMaterials)
+                material.color.copy(closed ? gripClosed : open);
             links.forEach((node,i) => {
                 node.matrix.set(...frame.links[i]);
                 node.matrixWorldNeedsUpdate = true;

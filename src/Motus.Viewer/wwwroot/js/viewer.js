@@ -23,7 +23,7 @@
   var j1, j2, j3, j4, j5, jaw, mount;
   var anchorGroup = null, anchorMarkers = [];
   var lNeg, lPos, rNeg, rPos, strut;
-  var gripHousings, gripOpen, gripClosed;
+  var gripPigments, gripOpen, gripClosed;
   var strutPool = [];
   var footprintRoot = null;
   var axisGroups = [];
@@ -52,8 +52,8 @@
     mesh.add(lines);
   }
   var mats = {
-    pole: new THREE.MeshLambertMaterial({ color: 0x45454e }),
-    strut: new THREE.MeshLambertMaterial({ color: 0xd9a457 }),
+    pole: face('edge'),
+    strut: face('joint-line'),
     node: face('edge')
   };
 
@@ -146,13 +146,11 @@
           vec3 innerSize = halfSize - min(vec3(0.0055), halfSize * 0.7);
           vec3 offset = localPosition - clamp(localPosition, -innerSize, innerSize);
           vec3 n = normalize(normalMatrix * offset);
-          // Broad key, cool bounce and a soft rim, in camera space.
+          // Neutral key, fill and soft rim, in camera space.
           float key = max(0.0, dot(n, normalize(vec3(-0.45, 0.84, 0.58))));
           float fill = max(0.0, dot(n, normalize(vec3(0.85, 0.2, 0.42))));
           float rim = pow(1.0 - abs(n.z), 3.0);
-          vec3 light = vec3(0.46, 0.45, 0.51)
-                     + key * vec3(0.56, 0.54, 0.50)
-                     + fill * vec3(0.19, 0.18, 0.22);
+          float light = 0.46 + key * 0.54 + fill * 0.20;
           vec3 matte = pigment * light + vec3(0.12 * rim + 0.07 * key * key);
           // Fine object-space grain stays attached to each moving part.
           vec3 grain = fract(floor(localPosition * 1700.0) * vec3(0.1031, 0.1030, 0.0973));
@@ -483,6 +481,7 @@
     var byName = {};
     gripOpen = gripColour('open');
     gripClosed = gripColour('closed');
+    gripPigments = [[], []];
     cell.parts.forEach(function (p) {
       var parent = linkGroup[p.link];
       if (!parent) return;
@@ -492,10 +491,13 @@
       parent.add(mesh);
       registerCollider(p.name, [mesh]);
       byName[p.name] = mesh;
+      if (/^[LR]-grip /.test(p.name)) {
+        var pigment = mesh.material.uniforms.pigment.value;
+        gripPigments[p.name[0] === 'L' ? 0 : 1].push({ value: pigment, open: pigment.clone() });
+      }
     });
     lNeg = byName['L-grip jaw-']; lPos = byName['L-grip jaw+'];
     rNeg = byName['R-grip jaw-']; rPos = byName['R-grip jaw+'];
-    gripHousings = [byName['L-grip body'], byName['R-grip carriage']];
 
     var sr = cell.strut.radius, sl = cell.strut.length;
     // Node rings at ±0.3·length (±0.09 m on the 0.30 m ICD strut) so shorter canes keep them on the cane.
@@ -625,8 +627,6 @@
         // Torus lies in its XY plane: turn its normal (+Z) onto the clamped slot axis.
         var ax = new THREE.Vector3(a.axis[0], a.axis[1], a.axis[2]).normalize();
         m.ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), ax);
-        // ANDURA: clamped = color.text (normal state, no hue); cane in hand = color.ultramarine (selection/commanded).
-        m.ring.material.color.set(ink(a.held ? 'ultramarine' : 'text'));
         var text = a.held ? a.gripper + ' holds cane' : a.gripper + ' clamped on ' + a.on + (a.isBase ? ' (base)' : '');
         if (text !== m.text) {
           if (m.label) scene.remove(m.label);
@@ -674,9 +674,9 @@
     rPos.position.x = robot.right;
     // Update the underlying tints. An active Motus collision still wins on the rendered mesh.
     [p.leftClosed, p.rightClosed].forEach(function (closed, i) {
-      var mesh = gripHousings[i];
-      var material = mesh && (mesh.userData.baseMat || mesh.material);
-      if (material) material.uniforms.pigment.value.copy(closed ? gripClosed : gripOpen);
+      gripPigments[i].forEach(function (pigment) {
+        pigment.value.copy(closed ? gripClosed : pigment.open);
+      });
     });
     renderer.domElement.dataset.motusPose = 'ready';
     if (p.struts && p.struts.length) {
