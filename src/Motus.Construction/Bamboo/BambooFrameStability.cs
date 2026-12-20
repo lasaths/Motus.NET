@@ -20,6 +20,10 @@ public static class BambooFrameStability
 
     public sealed record Settings
     {
+        /// <summary>Retain the solved first-order field for rendering each accepted stage peak.
+        /// Opt in only when the extra memory for frame factors and sample results is acceptable.</summary>
+        public bool RetainPeakFields { get; init; }
+
         /// <summary>Young's modulus of the cane along the fibre (Pa); bamboo culm ≈ 10–20 GPa.</summary>
         public double YoungModulusPa { get; init; } = 15e9;
         /// <summary>Cane density (kg/m³); bamboo culm ≈ 600–800.</summary>

@@ -10,6 +10,8 @@ on:
       - 'tests/Motus.Core.Tests/*ReferenceTests.cs'
       - 'src/Motus.Construction/Structures/**'
       - 'src/Motus.Construction/Bamboo/BambooBuildSearch*.cs'
+      - 'src/Motus.Construction/Bamboo/BambooPeakReport.cs'
+      - 'src/Motus.Construction/Bamboo/BambooFrameStability.cs'
       - 'src/Motus.Construction/AssemblyPlanner.cs'
       - 'tests/Motus.Core.Tests/BambooTrussTests.Stability.cs'
 
@@ -47,3 +49,11 @@ jobs:
           dotnet test tests/Motus.Core.Tests/Motus.Core.Tests.csproj -c Release --filter "FullyQualifiedName~StructuralReferenceTests|FullyQualifiedName~LinearFrameReferenceTests|FullyQualifiedName~MemberPeakReferenceTests|FullyQualifiedName~PayloadTransferReferenceTests|FullyQualifiedName~ClearanceReferenceTests|FullyQualifiedName~StructuralDomainTests|FullyQualifiedName~MultiGripTests|FullyQualifiedName~LinearFrameTests|FullyQualifiedName~ExactNarrowPhaseTests|FullyQualifiedName~BuildSearch_WithStabilityCheck|FullyQualifiedName~BuildSearch_StabilityCheck|FullyQualifiedName~OptimisationRestoresTheWinningWarrenMotionAfterBacktracking" --logger "console;verbosity=detailed"
         env:
           MOTUS_NATIVE_STUB: "1"
+          MOTUS_EVIDENCE_DIRECTORY: ${{ runner.temp }}/structural-evidence
+      - name: Save Warren fields and replay metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: warren-structural-peaks
+          path: ${{ runner.temp }}/structural-evidence
+          if-no-files-found: error
+          retention-days: 30

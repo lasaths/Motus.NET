@@ -111,3 +111,43 @@ It uses the same relative pivot test as the dense solver.
 Buckling and second-order tangent calculations still allocate dense matrices.
 
 See [catalogue sources](catalogue.md), [validation](validation.md), [module dependencies](dependencies.md) and [remaining work](limitations.md).
+
+## Warren placement report
+
+Enable structural search and retain peak fields only when rendering is needed.
+
+```csharp
+var search = new BambooBuildSearch.Options
+{
+    Stability = new BambooFrameStability.Settings { RetainPeakFields = true }
+};
+var result = BambooBuildSearch.Run(cell, search);
+if (result.Complete && result.StructuralPeaks.Count > 0)
+    File.WriteAllText("warren-peaks.html", BambooPeakReport.Render(result.StructuralPeaks, 100));
+```
+
+Use a configured Warren cell and the Motus.Construction namespace.
+StructuralPeaks on the search result and AssemblyPlan describes the accepted
+trajectory only. A placement includes its preceding reposition, when present.
+Each row represents the maximum first-order translation bound over sampled
+states with an active structural solution. The report retains the earliest
+segment and fraction for ties. Rigid external supports transmit no robot load
+to the frame. A parked relay can change the active frame before final release.
+
+KeyIndex points to the segment end. SegmentFraction interpolates between the
+previous and current keys. PlaybackFraction uses the final normalised timeline,
+including clamp pauses. It has no time unit. Use HoldingPayload to distinguish
+the sampled states on either side of a release. The sample bound applies to
+the entire active frame, so the placement name need not identify the most
+displaced member.
+
+TranslationM and SelfWeightTranslationM are metres. The report converts to mm
+and amplifies only the displaced geometry. The two maxima may occur at different
+locations. Their difference does not measure local robot-induced deflection.
+The report shows first-order geometry even if a separate second-order drift
+check is enabled. These are sampled static states with ideal supports.
+
+The default omits retained fields to avoid keeping solver factors in memory.
+JSON always omits the solver object graph. The structural evidence workflow
+exports a self-contained HTML report and JSON metadata for the Warren test.
+Neither changes the cached plan or the public viewer.

@@ -12,7 +12,7 @@ public partial class BambooTrussTests
     public void BuildSearch_WithStabilityCheck_StillDerivesTheShippedSequence()
     {
         BambooTrussMotion.UseCell(Cell);
-        var r = BambooBuildSearch.Run(Cell, new BambooBuildSearch.Options { Stability = new BambooFrameStability.Settings() }, _out.WriteLine);
+        var r = BambooBuildSearch.Run(Cell, new BambooBuildSearch.Options { Stability = new BambooFrameStability.Settings { RetainPeakFields = true } }, _out.WriteLine);
         Assert.True(r.Complete, string.Join("\n", r.Log));
         Assert.DoesNotContain(r.Log, l => l.Contains("stability check", StringComparison.Ordinal));
         Assert.Equal(System.Text.Json.JsonSerializer.Serialize(BambooTrussMotion.ShippedTasks()), System.Text.Json.JsonSerializer.Serialize(r.Tasks));
@@ -31,9 +31,26 @@ public partial class BambooTrussTests
             Assert.InRange(peak.PlaybackFraction, previous.T - 1e-12, key.T + 1e-12);
             Assert.Equal((1 - peak.SegmentFraction) * previous.T + peak.SegmentFraction * key.T, peak.PlaybackFraction, 12);
             Assert.InRange(peak.TranslationM, 0, 0.005);
+            Assert.NotNull(peak.Solution);
+            Assert.Equal(peak.TranslationM, peak.Solution.MaxTranslationM);
+            Assert.InRange(peak.SelfWeightTranslationM, 0, 0.005);
+            _out.WriteLine($"Self-weight {peak.Placement}: {peak.SelfWeightTranslationM:G9} m");
             _out.WriteLine($"Stage peak {peak.Placement}: key {peak.KeyIndex}, {peak.Label}, u={peak.SegmentFraction:G8}, playback={peak.PlaybackFraction:G9}, clamp={peak.Clamp}, payload={peak.HoldingPayload}, mounted={peak.RobotOnFrame}, translation={peak.TranslationM:G9} m");
         }
         Assert.True(r.StructuralPeaks.Max(x => x.TranslationM) > 0);
+        var html = BambooPeakReport.Render(r.StructuralPeaks, amplification: 100);
+        var document = System.Xml.Linq.XDocument.Parse(html);
+        Assert.Equal(build.Built.Count, document.Descendants("details").Count());
+        Assert.Single(document.Descendants("details"), d => d.Attribute("open") is not null);
+        Assert.Equal(build.Built.Count, document.Descendants(System.Xml.Linq.XName.Get("svg", "http://www.w3.org/2000/svg")).Count());
+        var directory = Environment.GetEnvironmentVariable("MOTUS_EVIDENCE_DIRECTORY");
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, "warren-peaks.html"), html);
+            File.WriteAllText(Path.Combine(directory, "warren-peaks.json"),
+                System.Text.Json.JsonSerializer.Serialize(r.StructuralPeaks));
+        }
         foreach (var member in build.Built)
             Assert.EndsWith(":Open", Assert.Single(build.Keys, k => k.ReleasedMember == member).Label);
         var graph = BambooStructureGraph.FromLayout();
