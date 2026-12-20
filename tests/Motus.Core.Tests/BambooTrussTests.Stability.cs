@@ -29,7 +29,7 @@ public partial class BambooTrussTests
             Assert.Equal(key.Label, peak.Label);
             Assert.InRange(peak.SegmentFraction, 0, 1);
             Assert.InRange(peak.PlaybackFraction, previous.T - 1e-12, key.T + 1e-12);
-            Assert.Equal((1 - peak.SegmentFraction) * previous.T + peak.SegmentFraction * key.T, peak.PlaybackFraction, 12);
+            Assert.Equal(BambooPeakReplay.PlaybackFraction(previous, key, peak.SegmentFraction), peak.PlaybackFraction, 12);
             Assert.InRange(peak.TranslationM, 0, 0.005);
             Assert.NotNull(peak.Solution);
             Assert.Equal(peak.TranslationM, peak.Solution.MaxTranslationM);
@@ -38,6 +38,14 @@ public partial class BambooTrussTests
             _out.WriteLine($"Stage peak {peak.Placement}: key {peak.KeyIndex}, {peak.Label}, u={peak.SegmentFraction:G8}, playback={peak.PlaybackFraction:G9}, clamp={peak.Clamp}, payload={peak.HoldingPayload}, mounted={peak.RobotOnFrame}, translation={peak.TranslationM:G9} m");
         }
         Assert.True(r.StructuralPeaks.Max(x => x.TranslationM) > 0);
+        var replay = BambooPeakReplay.Write(build, r.StructuralPeaks);
+        var imported = BambooPeakReplay.Read(replay, build);
+        var governing = imported.Peaks.MaxBy(p => p.TranslationM)!;
+        Assert.Null(BambooPeakReplay.ReplayError(build.Keys, governing));
+        var shipped = Assert.IsType<BambooTrussMotion.TrussBuild>(BambooTrussMotion.LoadCachedDefaultPlan());
+        // The default viewer must either match the verified motion or refuse it.
+        BambooPeakReplay.Read(replay, shipped);
+        _out.WriteLine($"Governing structural replay: {governing.PlaybackFraction:G12}, key {governing.KeyIndex}, held {governing.HoldingPayload}");
         var html = BambooPeakReport.Render(r.StructuralPeaks, amplification: 100);
         var document = System.Xml.Linq.XDocument.Parse(html);
         Assert.Equal(build.Built.Count, document.Descendants("details").Count());
@@ -48,6 +56,7 @@ public partial class BambooTrussTests
         {
             Directory.CreateDirectory(directory);
             File.WriteAllText(Path.Combine(directory, "warren-peaks.html"), html);
+            File.WriteAllText(Path.Combine(directory, "warren-replay.json"), replay);
             File.WriteAllText(Path.Combine(directory, "warren-peaks.json"),
                 System.Text.Json.JsonSerializer.Serialize(r.StructuralPeaks));
         }

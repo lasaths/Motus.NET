@@ -135,8 +135,9 @@ segment and fraction for ties. Rigid external supports transmit no robot load
 to the frame. A parked relay can change the active frame before final release.
 
 KeyIndex points to the segment end. SegmentFraction interpolates between the
-previous and current keys. PlaybackFraction uses the final normalised timeline,
-including clamp pauses. It has no time unit. Use HoldingPayload to distinguish
+previous and current keys **linearly**. PlaybackFraction inverts the viewer's
+smoothstep interpolation on the final normalised timeline, including clamp
+pauses. It has no time unit. Use HoldingPayload to distinguish
 the sampled states on either side of a release. The sample bound applies to
 the entire active frame, so the placement name need not identify the most
 displaced member.
@@ -150,4 +151,15 @@ check is enabled. These are sampled static states with ideal supports.
 The default omits retained fields to avoid keeping solver factors in memory.
 JSON always omits the solver object graph. The structural evidence workflow
 exports a self-contained HTML report and JSON metadata for the Warren test.
-Neither changes the cached plan or the public viewer.
+The workflow also exports `warren-replay.json` (schema version 1). Open
+the Warren viewer's **Structural samples** panel and select this file. The
+import must match the layout and the complete nominal task/key/cycle/build
+identity; matching a timestamp alone is insufficient. Inspecting a peak
+seeks through the existing collision scan. If the sampled side of a load
+transition cannot be represented by ordinary playback, the viewer reports
+that limitation instead of displaying the wrong load state. Changing the
+motion invalidates the imported evidence. The viewer reports the sampled
+magnitude and load state; displaced centreline geometry remains in the
+standalone HTML report. Imported values are not authenticated or recalculated
+by the viewer; use only the evidence workflow's own artifacts. Default
+playback and the cached plan are unchanged.

@@ -9,7 +9,8 @@ namespace Motus.Construction;
 public static partial class BambooBuildSearch
 {
     /// <summary>Largest first-order translation bound among sampled states of one accepted move.
-    /// KeyIndex identifies the segment end. PlaybackFraction uses the same [0,1] scale as MotionKey.T.
+    /// KeyIndex identifies the segment end. SegmentFraction is the linear structural interpolation.
+    /// PlaybackFraction inverts smoothstep on the same [0,1] scale as MotionKey.T.
     /// At a transition the same time can include both payload states.</summary>
     public sealed record StagePeak(string Placement, int KeyIndex, string Label, double SegmentFraction,
         double PlaybackFraction, string Clamp, bool HoldingPayload, bool RobotOnFrame, double TranslationM)
@@ -34,7 +35,7 @@ public static partial class BambooBuildSearch
             var end = keys[peak.Index];
             var start = keys[Math.Max(0, peak.Index - 1)];
             result.Add(new StagePeak(choice.MemberId, peak.Index, end.Label, peak.U,
-                start.T + peak.U * (end.T - start.T), peak.Clamp, peak.Held, peak.Mounted, peak.TranslationM)
+                BambooPeakReplay.PlaybackFraction(start, end, peak.U), peak.Clamp, peak.Held, peak.Mounted, peak.TranslationM)
             { SelfWeightTranslationM = peak.SelfWeightTranslationM, Solution = peak.Solution });
         }
         return result.ToArray();

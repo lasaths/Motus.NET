@@ -179,6 +179,32 @@
             }
 
             <details class="sect">
+                <summary class="hit label">STRUCTURAL SAMPLES <span class="chev">›</span></summary>
+                <p class="note">Load warren-replay.json from a verified Warren run. This inspects the matching nominal posture; the report contains the displaced geometry.</p>
+                <InputFile OnChange="LoadStructuralEvidence" disabled="@(!IsRobotReady)" accept=".json,application/json" />
+                @if (!string.IsNullOrEmpty(_evidenceNote))
+                {
+                    <p class="note" role="status">@_evidenceNote</p>
+                }
+                @if (_evidence is not null)
+                {
+                    @foreach (var peak in _evidence.Peaks)
+                    {
+                        <div class="row">
+                            <span class="label">@peak.Placement · @((peak.TranslationM * 1000).ToString("F4")) mm</span>
+                            <button type="button" class="btn hit" @onclick="() => InspectPeak(peak)">INSPECT</button>
+                        </div>
+                    }
+                }
+                @if (_selectedPeak is { } selected)
+                {
+                    <p class="note">Key @selected.KeyIndex · @selected.Label · @selected.PlaybackFraction.ToString("P4")</p>
+                    <p class="note">Clamp @selected.Clamp · payload @(selected.HoldingPayload ? "held" : "not held") · robot @(selected.RobotOnFrame ? "on frame" : "externally supported")</p>
+                    <p class="note">Peak @((selected.TranslationM * 1000).ToString("F5")) mm · self-weight @((selected.SelfWeightTranslationM * 1000).ToString("F5")) mm. Sampled first-order results, not a continuous clearance check.</p>
+                }
+            </details>
+
+            <details class="sect">
                 <summary class="hit label">MANUAL JOG <span class="chev">›</span></summary>
                 <p class="note">Moving a slider pauses playback and drives the arm from C#.</p>
                 @if (!IsRobotReady)
@@ -272,6 +298,10 @@
     private List<BambooIcdMotion.MotionKey> _keys = new();
     private List<BambooTrussMotion.CycleBound> _cycles = new();
     private List<BambooTrussTimeline.Block> _blocks = new();
+    private BambooTrussMotion.TrussBuild? _replayBuild;
+    private BambooPeakReplay.Bundle? _evidence;
+    private BambooBuildSearch.StagePeak? _selectedPeak;
+    private string _evidenceNote = "";
     private BambooTrussScan? _trussScan;
     private string _motionError = "";
     private string _motusNote = "";
@@ -379,6 +409,8 @@
 
     private async Task RefreshMotionAsync(bool apply)
     {
+        InvalidateEvidence();
+        _replayBuild = null;
         // Same Motus cell the 0.5° Play scan uses — required under WASM (planner cannot LoadFile).
         if (_cell is not null)
         {
@@ -400,6 +432,7 @@
             if (worst.Count > 0)
                 _planNotes.Add($"Grip FK residual (worst of {worst.Count}): {worst.Max(g => g.PosM) * 1000:F4} mm, {worst.Max(g => g.AxisDeg):F4}° (tolerance {BambooGripKinematics.GripPosTolM * 1000:F1} mm / {BambooGripKinematics.GripAxisTolDeg:F1}°)");
         }
+        _replayBuild = built;
         _keys = built.Keys;
         _cycles = built.Cycles;
         _blocks = BambooTrussTimeline.Blocks(_keys, _cycles);
@@ -455,6 +488,7 @@
 
     private void ApplyTask(double t)
     {
+        _selectedPeak = null;
         t = Math.Clamp(t, 0, 1);
         BambooTrussScan.Hit? stop = null;
         if (_trussScan is not null && string.IsNullOrEmpty(_motionError))
@@ -493,6 +527,7 @@
 
     private void RunManualCollision()
     {
+        _selectedPeak = null;
         if (_cell is null || _trussScan is null) { _collision = false; return; }
         // Manual sliders move the joints about the plan's clamped base at this time (the base never floats).
         _contacts = _trussScan.ContactsAt(_t, _qDeg, _gR, _gL, _hold);
@@ -577,6 +612,60 @@
         await JS.InvokeVoidAsync("setBambooFrames", JsonSerializer.Serialize(frames));
     }
 
+    private void InvalidateEvidence()
+    {
+        if (_evidence is not null) _evidenceNote = "Motion changed. Import evidence for the rebuilt plan.";
+        _evidence = null;
+        _selectedPeak = null;
+    }
+
+    private async Task LoadStructuralEvidence(InputFileChangeEventArgs e)
+    {
+        InvalidateEvidence();
+        var build = _replayBuild;
+        if (!IsRobotReady || build is null || !string.IsNullOrEmpty(_motionError))
+        {
+            _evidenceNote = "Build the motion before importing structural evidence.";
+            return;
+        }
+        try
+        {
+            using var stream = e.File.OpenReadStream(5 * 1024 * 1024);
+            using var reader = new StreamReader(stream);
+            var json = await reader.ReadToEndAsync();
+            if (!ReferenceEquals(build, _replayBuild))
+                throw new InvalidDataException("Motion changed during import.");
+            _evidence = BambooPeakReplay.Read(json, build);
+            _evidenceNote = "Evidence matches this nominal replay. Select a structural sample to inspect.";
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException)
+        {
+            _evidenceNote = $"Evidence rejected: {ex.Message}";
+        }
+    }
+
+    private async Task InspectPeak(BambooBuildSearch.StagePeak peak)
+    {
+        _selectedPeak = null;
+        if (_evidence is null || !_evidence.Peaks.Contains(peak) || !IsRobotReady ||
+            _replayBuild is null || _trussScan is null || !string.IsNullOrEmpty(_motionError)) return;
+        if (BambooPeakReplay.ReplayError(_keys, peak) is { } error)
+        {
+            _evidenceNote = error;
+            return;
+        }
+        StopPlay();
+        _manual = false;
+        ApplyTask(peak.PlaybackFraction);
+        if (_motusState == "clear" && Math.Abs(_t - peak.PlaybackFraction) <= 1e-12)
+        {
+            _selectedPeak = peak;
+            _evidenceNote = "Evidence matches this nominal replay."
+        }
+        else _evidenceNote = "Motus stopped replay before the selected sample.";
+        await PushPoseAsync();
+    }
+
     private static bool TryParse(ChangeEventArgs e, out double v) =>
         double.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Float,
             System.Globalization.CultureInfo.InvariantCulture, out v);
@@ -639,6 +728,7 @@
 
     private async Task TogglePlay()
     {
+        _selectedPeak = null;
         if (_isPlaying) { StopPlay(); return; }
         if (!string.IsNullOrEmpty(_motionError))
         {
@@ -767,7 +857,12 @@
         await PushPoseAsync();
     }
 
-    private void OnGait(int index, ChangeEventArgs e) => _tasks[index].Gait = e.Value?.ToString();
+    private void OnGait(int index, ChangeEventArgs e)
+    {
+        InvalidateEvidence();
+        _replayBuild = null;
+        _tasks[index].Gait = e.Value?.ToString();
+    }
 
     private async Task OnIdentity(int index, ChangeEventArgs e)
     {
@@ -777,6 +872,8 @@
 
     private Task OnObject(int index, ChangeEventArgs e)
     {
+        InvalidateEvidence();
+        _replayBuild = null;
         _tasks[index].Object = e.Value?.ToString() ?? "";
         return Task.CompletedTask;
     }
