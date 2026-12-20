@@ -1,6 +1,8 @@
-# Motus.NET
+<p align="center">
+  <img src="resources/branding/motus-readme-badge.svg" width="112" height="112" alt="Motus logo">
+</p>
 
-![Motus mark](resources/branding/motus-package-icon.png)
+# Motus.NET
 
 .NET 8 **host-agnostic** motion-planning core for models, FK/IK, collision, sampling and Cartesian planners, retiming, export and robotic assembly planning. [Repository version](motus-net.version)
 

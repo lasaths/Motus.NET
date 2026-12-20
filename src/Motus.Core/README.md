@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source srcset="../../resources/branding/motus-readme-badge.svg">
+    <img src="https://raw.githubusercontent.com/lasaths/Motus.NET/master/resources/branding/motus-readme-badge.svg" width="112" height="112" alt="Motus logo">
+  </picture>
+</p>
+
 # Motus.Core
 
 Motus.Core is a standalone .NET 8 library for robot models, joint states, trajectory
