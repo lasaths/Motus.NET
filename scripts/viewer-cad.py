@@ -1,5 +1,6 @@
 """Build the static UR10e viewer assets from the pinned Motus robot bundle."""
 from pathlib import Path
+import argparse
 import json
 import subprocess
 import tempfile
@@ -75,12 +76,24 @@ def bake(folder, urdf):
     return inset
 
 
+parser = argparse.ArgumentParser()
+parser.add_argument("--steel-reference", action="store_true", help="Run the separate IPE 100 envelope experiment")
+args = parser.parse_args()
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)
+    if args.steel_reference:
+        OUT = folder / "steel"
     OUT.mkdir(parents=True, exist_ok=True)
     urdf = fetch(folder, "ur10e_robotiq.urdf")
     with ThreadPoolExecutor(6) as pool:
         list(pool.map(lambda mesh: fetch(folder, mesh.attrib["filename"]), ET.parse(urdf).iter("mesh")))
     inset = bake(folder, urdf)
     subprocess.run(["dotnet", "run", "--project", ROOT / "tools/ViewerPlan",
-                    "-c", "Release", "--", urdf, OUT / "cycle.json", str(inset)], check=True)
+                    "-c", "Release", "--", urdf, OUT / "cycle.json", str(inset),
+                    *(["--steel-reference"] if args.steel_reference else [])], check=True)
+    if args.steel_reference:
+        cycle = json.loads((OUT / "cycle.json").read_text())
+        held = [f for f in cycle["Frames"] if f["Held"]]
+        if not held or any(f["GapMm"] != 55 for f in held):
+            raise ValueError("Missing or inconsistent IPE carry samples")
+        print(f"Verified {len(held)} held CAD samples at 55 mm jaw separation")
