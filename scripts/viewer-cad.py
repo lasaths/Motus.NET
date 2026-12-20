@@ -94,6 +94,17 @@ with tempfile.TemporaryDirectory() as tmp:
     if args.steel_reference:
         cycle = json.loads((OUT / "cycle.json").read_text())
         held = [f for f in cycle["Frames"] if f["Held"]]
-        if not held or any(f["GapMm"] != 55 for f in held):
+        # Attach ownership ends after the stationary SET that opens the jaws.
+        # A payload may lose jaw contact only when supported at the destination.
+        moving = [f for f in held if f["Phase"] in ("Lift", "Transfer", "Lower")]
+        opening = [f for f in held if f["Phase"] == "Release"]
+        if not moving or not opening or any(f["GapMm"] != 55 for f in held if f["Phase"] != "Release"):
             raise ValueError("Missing or inconsistent IPE carry samples")
-        print(f"Verified {len(held)} held CAD samples at 55 mm jaw separation")
+        errors = [np.linalg.norm(np.asarray(f["Block"]) - [.72, .38, .1]) for f in opening]
+        if not np.all(np.isfinite(errors)) or max(errors) > .001:
+            raise ValueError(f"Gripper opening away from destination, centre error {max(errors)} m")
+        gaps = [f["GapMm"] for f in opening]
+        if gaps != sorted(gaps) or min(gaps) < 55 or max(gaps) > 83 or max(gaps) == min(gaps):
+            raise ValueError("Invalid jaw travel at release")
+        print(f"Verified {len(moving)} moving samples at 55 mm and {len(opening)} opening samples, "
+              f"worst FK centre error {max(errors):.8g} m")
