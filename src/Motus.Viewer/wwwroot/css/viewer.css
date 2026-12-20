@@ -1,6 +1,14 @@
-/* Motus.Viewer · ANDURA skin (L1 "3D dominant"). Tokens only: every colour, size and duration is var(--andura-*)
+/* Motus.Viewer · ANDURA skin (L1 "3D dominant"). UI tokens
    from css/andura/andura.css (ANDURA tokens/build, palette v2.2). Fonts: css/andura/andura-fonts.css (IBM Plex, OFL). */
 /* andura.css and andura-fonts.css are linked before this sheet in index.html. */
+
+/* Shared robot finish. Workpieces, fixtures and warning colours are independent. */
+:root {
+  --motus-robot-body: #E5E8ED;
+  --motus-robot-joint: #909DB5;
+  --motus-robot-tool: #3F00FF;
+  --motus-robot-contact: #454B5B;
+}
 
 :root { --s: var(--andura-text-scale-100);
   --m: var(--andura-size-margin-desktop); --top: var(--andura-size-header-desktop); --row: var(--andura-size-alarm-row-desktop);
