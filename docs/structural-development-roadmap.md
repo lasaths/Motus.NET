@@ -147,12 +147,13 @@ See the [planar generator](../scripts/structures/reference_beam.py) and [PyNite 
 | S10.2 | [PR #97](https://github.com/lasaths/Motus.NET/pull/97) · [Ubuntu at 25ab9fc](https://github.com/lasaths/Motus.NET/actions/runs/50610357780/job/156165102352) | Analytical peak 0.80190227 mm at x/L = 0.449243. Bound error ≤ 3.62 × 10⁻¹³ m and sampled location error ≤ 1.07 × 10⁻⁵ of span, below 2 × 10⁻¹¹ m and 10⁻⁴ respectively. No general location tolerance is implied. |
 | S13.1 and S16.1 | [PR #98](https://github.com/lasaths/Motus.NET/pull/98) · [Ubuntu at a5d8e9a](https://github.com/lasaths/Motus.NET/actions/runs/50610535940/job/156165681119) | Prescribed load split in five states including both endpoints. Residuals below 10⁻⁶ N and 10⁻⁶ N·m per component. Contact-driven load sharing remains open. |
 | S17.1 and S17.2 | [PR #99](https://github.com/lasaths/Motus.NET/pull/99) · [Ubuntu at dbc5977](https://github.com/lasaths/Motus.NET/actions/runs/50610608861/job/156165919936) | Nominal 15 mm. Loaded 3 mm at 0.6 s against 5 mm. Retraction and replay pass including 100× graphics. Both budget and candidate exhaustion tested. Sampled XY fixture only. |
-| S19.1 and S25.1 | [PR #101](https://github.com/lasaths/Motus.NET/pull/101) · [Ubuntu at 52694c2](https://github.com/lasaths/Motus.NET/actions/runs/50611892283/job/156169887762) | 78 tests passed. Seven placement fields and unchanged shipped task order. The standalone HTML report and JSON use the same solved samples. Public 3D viewer integration remains open. |
-| S20.1 | [PR #102](https://github.com/lasaths/Motus.NET/pull/102) · [Ubuntu at 8b5c7cc](https://github.com/lasaths/Motus.NET/actions/runs/50643910397) | 37 focused tests plus the steel and original block cycles. 383 steel plan points, 536 exported samples, 281 moving grip checks and 60 jaw-opening checks. The wider grasp fails the opening screen. Full gripper contact physics remains open. |
+| S19.1 and S25.1 | [PR #101](https://github.com/lasaths/Motus.NET/pull/101) · [Ubuntu at 52694c2](https://github.com/lasaths/Motus.NET/actions/runs/50611892283/job/156169887762) | 78 tests passed. Seven placement fields and unchanged shipped task order. The standalone HTML report and JSON use the same solved samples. See S25.2 for the nominal viewer binding; displaced 3D geometry remains open. |
+| S20.1 | [PR #102](https://github.com/lasaths/Motus.NET/pull/102) · [Ubuntu at 8b5c7cc](https://github.com/lasaths/Motus.NET/actions/runs/50643910397) | 37 focused tests plus the steel and original block cycles. 383 steel plan points, 536 exported samples, 281 moving grip checks and 60 jaw-opening checks. The wider grasp fails the opening screen. Additional [seating evidence at 9e506c1](https://github.com/lasaths/Motus.NET/actions/runs/50644257939/job/156271160760): five tests passed; worst seated corner error 1.45 × 10⁻¹⁰ m over the sampled cycle. Conservative envelope check; full contact physics remains open. |
+| S25.2 | [PR #110](https://github.com/lasaths/Motus.NET/pull/110) · [Ubuntu at 5fa30cc](https://github.com/lasaths/Motus.NET/actions/runs/50648367563) | Replay uses inverse smoothstep and the exact 0/1/2 load state. Seven previously logged peaks match the embedded plan's key, clamp and held flag; maximum independently recalculated joint interpolation error 9.19 × 10⁻¹⁴ degrees. Draft, review and integration pending. The 3D viewer inspects the matching nominal posture; the displaced field remains in the HTML report. |
 
 ### Review order
 
-Review #96 before #97. The Warren branch proceeds through #98, #99 and #101.
+Review #96 before #97. The Warren branch proceeds through #98, #99, #101 and #110.
 The steel branch #102 starts from #97. Preserve both sets of workflow filters
 when combining the branches. Verify the target branch and full platform CI
 after each integration. The focused runs exercise overlapping subsets.
@@ -170,7 +171,9 @@ Display amplification is 100×. PlaybackFraction uses the final normalised
 timeline, including pauses. It has no time unit.
 
 The governing sample is the MD carry at key 90, segment fraction 0.36981132,
-playback 0.656046662. AM supports the robot. The active frame under self-weight
+playback 0.656046662 in the original #101 artifact. #110 corrects the
+smoothstep timeline mapping to approximately 0.656649625 without changing the
+linear structural segment fraction or displacement. AM supports the robot. The active frame under self-weight
 alone peaks at 0.09697 mm. The coupled peak is 2.35424 mm against a 5 mm test
 limit. These maxima may occur at different points. Never use their difference
 as relative collision displacement. A placement identifies the activity, not
@@ -224,15 +227,18 @@ ownership rule. They are not contact-solver predictions.
 
 ### Next experiments
 
-1. Compare the full part orientation and seating faces at release, including a
-   rotated counterexample with an unchanged centre. Check station collisions
-   away from the named contact intervals. Reject an unsupported transfer.
+1. Review the #102 sampled seating and orientation tests, including the rotated
+   counterexample with unchanged centre. The conservative station envelope
+   check rejects unresolved contacts outside the declared intervals; exact
+   flange contact and continuous clearance remain open.
 2. Replace the massless tool approximation with measured gripper, adapter and
    finger data. Verify friction, grip capacity, payload offsets and dynamic
    effects before drawing conclusions about physical handling.
 3. Exercise an alternative approach for the wider roll only with suitable grip
    geometry. Carry all section and pose changes through collision and load checks.
-4. Bind the Warren 3D viewer to the verified sample identity, including load
-   state, and reject mismatched replay data. Preserve default playback.
+4. Review #110's nominal Warren viewer binding and verify the import/seek in the
+   browser. Extend it to physical displaced 3D geometry only with the same
+   sample identity, keeping visual amplification separate and default playback
+   unchanged.
 
 **Release policy.** Report progress by demonstrated capability. The original proposed 2.1–3.0 labels overlap existing product work and are not reserved. Assign release numbers through the main roadmap only after evidence review. A passing simulation does not establish regulatory compliance, physical safety or permission to operate hardware.
