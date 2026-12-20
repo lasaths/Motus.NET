@@ -18,6 +18,9 @@ public static partial class BambooBuildSearch
         /// <summary>Exact motion load state: 0 empty, 1 held, 2 released. HoldingPayload remains a convenience flag.</summary>
         public int LoadState { get; init; } = HoldingPayload ? 1 : 0;
 
+        /// <summary>Assumed all-up robot mass, excluding the carried cane. Absent in older evidence.</summary>
+        public double? RobotMassKg { get; init; }
+
         /// <summary>Maximum translation on the same active stage with self-weight alone.</summary>
         public double SelfWeightTranslationM { get; init; }
 
@@ -27,7 +30,7 @@ public static partial class BambooBuildSearch
     }
 
     internal sealed record SamplePeak(int Index, double U, string Clamp, int Hold, bool Mounted, double TranslationM,
-        double SelfWeightTranslationM, FrameSolution? Solution);
+        double SelfWeightTranslationM, double RobotMassKg, FrameSolution? Solution);
 
     static StagePeak[] ResolvePeaks(IReadOnlyList<Choice> order, IReadOnlyList<Key> keys)
     {
@@ -39,20 +42,20 @@ public static partial class BambooBuildSearch
             var start = keys[Math.Max(0, peak.Index - 1)];
             result.Add(new StagePeak(choice.MemberId, peak.Index, end.Label, peak.U,
                 BambooPeakReplay.PlaybackFraction(start, end, peak.U), peak.Clamp, peak.Hold == 1, peak.Mounted, peak.TranslationM)
-            { LoadState = peak.Hold, SelfWeightTranslationM = peak.SelfWeightTranslationM, Solution = peak.Solution });
+            { RobotMassKg = peak.RobotMassKg, LoadState = peak.Hold, SelfWeightTranslationM = peak.SelfWeightTranslationM, Solution = peak.Solution });
         }
         return result.ToArray();
     }
 
     static void RecordSample(ref SamplePeak? peak, FrameSolution? solution, int index, double u, string clamp,
-        int hold, bool mounted, bool retain)
+        int hold, bool mounted, BambooFrameStability.Settings settings)
     {
         if (solution is null) return;
         var value = solution.MaxTranslationM;
         if (peak is not null && (value < peak.TranslationM ||
             (value == peak.TranslationM && (index > peak.Index || (index == peak.Index && u >= peak.U))))) return;
         peak = new SamplePeak(index, u, clamp, hold, mounted, value,
-            solution.Frame.SelfWeight!.MaxTranslationM, retain ? solution : null);
+            solution.Frame.SelfWeight!.MaxTranslationM, settings.RobotMassKg, settings.RetainPeakFields ? solution : null);
     }
 
     // One temporary branch per relay. Removing it restores the prior elastic state.
@@ -172,7 +175,7 @@ public static partial class BambooBuildSearch
                     return $"clamp on inactive member {on}";
                 if (mount is null && s.ClampCapacity is null && !s.CheckDeformedCollisions && !fit)
                 {
-                    RecordSample(ref peak, frame?.SelfWeight, i, u, on, hold, false, s.RetainPeakFields);
+                    RecordSample(ref peak, frame?.SelfWeight, i, u, on, hold, false, s);
                     continue;
                 }
                 var q = previous.Q.Select((v, j) => v + (key.Q[j] - v) * u).ToArray();
@@ -198,7 +201,7 @@ public static partial class BambooBuildSearch
                     pose = result.RobotBase!;
                     solution = result.Solution!;
                 }
-                RecordSample(ref peak, solution, i, u, on, hold, mount is not null, s.RetainPeakFields);
+                RecordSample(ref peak, solution, i, u, on, hold, mount is not null, s);
                 s.ClampCapacity?.Check(0, ClampWrench(on, pose, masses), diagnostics);
                 if (diagnostics.Count > 0) return $"{key.Label}: {string.Join("; ", diagnostics)}";
                 if (fit && solution is not null)

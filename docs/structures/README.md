@@ -112,6 +112,16 @@ Buckling and second-order tangent calculations still allocate dense matrices.
 
 See [catalogue sources](catalogue.md), [validation](validation.md), [module dependencies](dependencies.md) and [remaining work](limitations.md).
 
+## Warren robot mass
+
+The opt-in bamboo check assumes 15 kg for the complete robot including grippers.
+This scenario is unmeasured. The six segments retain the uniform mass-per-length
+assumption. The cane is a separate payload. Override RobotMassKg and RobotComInBase
+when measured data is available. The 5 mm screening limit is unchanged.
+The historical viewer regression explicitly uses 1 kg. Its 2.35424 mm result
+does not apply to the 15 kg scenario. The separate 15 kg diagnostic follows
+the same motion past the first exceedance solely to quantify demand.
+
 ## Warren placement report
 
 Enable structural search and retain peak fields only when rendering is needed.
@@ -119,7 +129,7 @@ Enable structural search and retain peak fields only when rendering is needed.
 ```csharp
 var search = new BambooBuildSearch.Options
 {
-    Stability = new BambooFrameStability.Settings { RetainPeakFields = true }
+    Stability = new BambooFrameStability.Settings { RobotMassKg = 1, RetainPeakFields = true }
 };
 var result = BambooBuildSearch.Run(cell, search);
 if (result.Complete && result.StructuralPeaks.Count > 0)

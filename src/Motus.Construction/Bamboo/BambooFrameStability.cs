@@ -32,8 +32,8 @@ public static class BambooFrameStability
         public double OuterRadiusM { get; init; } = BambooIcdCell.StrutRadius;
         /// <summary>Cane wall thickness (m); at least the outer radius means a solid rod.</summary>
         public double WallM { get; init; } = 0.002;
-        /// <summary>Robot weight carried by the member it clamps (kg); the URDF has no masses, so set the real value.</summary>
-        public double RobotMassKg { get; init; } = 1.0;
+        /// <summary>Assumed all-up robot mass in kg, including grippers and excluding the separately modelled cane. The 15 kg scenario is unmeasured.</summary>
+        public double RobotMassKg { get; init; } = 15.0;
         /// <summary>Measured centre of mass in the clamped gripper frame (m), excluding payload.
         /// Null distributes robot mass uniformly along the six segments.</summary>
         public Func<BambooIcdMotion.MotionKey, (double X, double Y, double Z)>? RobotComInBase { get; init; }

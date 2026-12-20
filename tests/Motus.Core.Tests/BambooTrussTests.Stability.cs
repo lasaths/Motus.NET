@@ -5,14 +5,14 @@ namespace Motus.Core.Tests;
 public partial class BambooTrussTests
 {
     /// <summary>
-    /// Physics-aware sequencing on the Warren example: with the frame check on (default settings) every partial
+    /// Physics-aware sequencing on the Warren example: with the historical 1 kg frame check on every partial
     /// structure stands, the search still completes 7/7 and derives the same planner-confirmed sequence.
     /// </summary>
     [Fact]
     public void BuildSearch_WithStabilityCheck_StillDerivesTheShippedSequence()
     {
         BambooTrussMotion.UseCell(Cell);
-        var r = BambooBuildSearch.Run(Cell, new BambooBuildSearch.Options { Stability = new BambooFrameStability.Settings { RetainPeakFields = true } }, _out.WriteLine);
+        var r = BambooBuildSearch.Run(Cell, new BambooBuildSearch.Options { Stability = new BambooFrameStability.Settings { RobotMassKg = 1, RetainPeakFields = true } }, _out.WriteLine);
         Assert.True(r.Complete, string.Join("\n", r.Log));
         Assert.DoesNotContain(r.Log, l => l.Contains("stability check", StringComparison.Ordinal));
         Assert.Equal(System.Text.Json.JsonSerializer.Serialize(BambooTrussMotion.ShippedTasks()), System.Text.Json.JsonSerializer.Serialize(r.Tasks));
@@ -88,6 +88,36 @@ public partial class BambooTrussTests
             var report = BambooFrameStability.Check(graph, r.Order.Take(n).Select(c => c.MemberId));
             _out.WriteLine($"{n}/7 {report.Note}");
             Assert.True(report.Ok, report.Note);
+        }
+    }
+
+    [Fact]
+    public void BuildSearch_WithStabilityCheck_Assumed15KgExceedsShippedMotionLimit()
+    {
+        BambooTrussMotion.UseCell(Cell);
+        var limits = new BambooFrameStability.Settings();
+        Assert.Equal(15.0, limits.RobotMassKg);
+        Assert.Equal(0.005, limits.MaxDeflectionM);
+        // Diagnostic only. Collect the whole reference path even after a limit is exceeded.
+        var demand = limits with { MaxDeflectionM = 1.0, MaxStressPa = 1e12, RetainPeakFields = true };
+        var result = BambooBuildSearch.Run(Cell, new BambooBuildSearch.Options { Stability = demand }, _out.WriteLine);
+        Assert.True(result.Complete, string.Join("\n", result.Log));
+        var build = Assert.IsType<BambooTrussMotion.TrussBuild>(result.VerifiedBuild);
+        var replay = BambooPeakReplay.Write(build, result.StructuralPeaks);
+        var shipped = Assert.IsType<BambooTrussMotion.TrussBuild>(BambooTrussMotion.LoadCachedDefaultPlan());
+        var peaks = BambooPeakReplay.Read(replay, shipped).Peaks;
+        foreach (var peak in peaks)
+        {
+            Assert.Equal(15.0, peak.RobotMassKg.GetValueOrDefault());
+            _out.WriteLine($"15 kg demand {peak.Placement}: {peak.TranslationM * 1000:F5} mm, key {peak.KeyIndex}, clamp {peak.Clamp}, hold {peak.LoadState}");
+        }
+        var worst = peaks.MaxBy(p => p.TranslationM)!;
+        Assert.True(worst.TranslationM > limits.MaxDeflectionM);
+        var directory = Environment.GetEnvironmentVariable("MOTUS_EVIDENCE_DIRECTORY");
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, "warren-15kg-over-limit.json"), replay);
         }
     }
 

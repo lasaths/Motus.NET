@@ -217,6 +217,7 @@
                     {
                         <p class="note">Legacy file contains nominal poses only.</p>
                     }
+                    <p class="note">Assumed robot mass @(selected.RobotMassKg is double kg ? $"{kg:G5} kg" : "unrecorded") · cane separate</p>
                     <p class="note">Key @selected.KeyIndex · @selected.Label · @selected.PlaybackFraction.ToString("P4")</p>
                     <p class="note">Clamp @selected.Clamp · payload @(selected.LoadState == 1 ? "held" : selected.LoadState == 2 ? "released" : "empty") · robot @(selected.RobotOnFrame ? "on frame" : "externally supported")</p>
                     <p class="note">Peak @((selected.TranslationM * 1000).ToString("F5")) mm · self-weight @((selected.SelfWeightTranslationM * 1000).ToString("F5")) mm. Sampled first-order results, not a continuous clearance check.</p>
