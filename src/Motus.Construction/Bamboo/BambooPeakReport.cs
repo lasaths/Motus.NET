@@ -48,6 +48,6 @@ public static class BambooPeakReport
         var head = new XElement("head", new XElement("meta", new XAttribute("charset", "utf-8")),
             new XElement("meta", new XAttribute("name", "viewport"), new XAttribute("content", "width=device-width, initial-scale=1")),
             new XElement("title", "Motus · Warren displacement"), new XElement("style", style));
-        return "<!doctype html>\n" + new XElement("html", new XAttribute("lang", "en"), head, body);
+        return "<!DOCTYPE html>\n" + new XElement("html", new XAttribute("lang", "en"), head, body);
     }
 }
