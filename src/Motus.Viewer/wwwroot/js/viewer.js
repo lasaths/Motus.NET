@@ -119,8 +119,10 @@
   // Studio finish for the URDF boxes. Only shading normals roll over at
   // the edges. Silhouettes, depth and the collision meshes remain exact.
   function partMaterial(part) {
-    var colour = /^R-grip|^θ5$/.test(part.name) ? 0xf366a0 :
-      /^θ/.test(part.name) ? 0xa78cd9 : 0xe9e7e2;
+    var role = /^[LR]-grip (jaw|rail)/.test(part.name) ? 'contact' :
+      /^[LR]-grip /.test(part.name) ? 'tool' :
+      /^θ/.test(part.name) ? 'joint' : 'body';
+    var colour = style.getPropertyValue('--motus-robot-' + role).trim();
     return new THREE.ShaderMaterial({
       uniforms: {
         pigment: { value: new THREE.Color(colour) },

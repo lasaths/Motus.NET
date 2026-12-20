@@ -1,6 +1,14 @@
-/* Motus.Viewer · ANDURA skin (L1 "3D dominant"). Tokens only: every colour, size and duration is var(--andura-*)
+/* Motus.Viewer · ANDURA skin (L1 "3D dominant"). UI tokens
    from css/andura/andura.css (ANDURA tokens/build, palette v2.2). Fonts: css/andura/andura-fonts.css (IBM Plex, OFL). */
 /* andura.css and andura-fonts.css are linked before this sheet in index.html. */
+
+/* Shared robot finish. Workpieces, fixtures and warning colours are independent. */
+:root {
+  --motus-robot-body: #E5E8ED;
+  --motus-robot-joint: #909DB5;
+  --motus-robot-tool: #3F00FF;
+  --motus-robot-contact: #454B5B;
+}
 
 :root { --s: var(--andura-text-scale-100);
   --m: var(--andura-size-margin-desktop); --top: var(--andura-size-header-desktop); --row: var(--andura-size-alarm-row-desktop);
@@ -62,6 +70,15 @@ body { display: flex; overflow: hidden; font-family: var(--andura-font-family-sa
 .brand { display: flex; align-items: center; flex: none; color: var(--andura-color-text); }
 .brand .mark { width: var(--andura-size-logo); height: var(--andura-size-logo); display: block; }
 .top .facts { margin-left: auto; display: flex; gap: var(--andura-space-24); flex: none; }
+.example-switcher { position: relative; flex: none; z-index: 3; }
+.example-switcher summary { cursor: pointer; min-height: var(--andura-size-button-mouse); padding: var(--andura-space-8); color: var(--andura-color-text); }
+.example-switcher nav { position: absolute; inset-inline-end: 0; top: 100%; width: max-content;
+  max-width: calc(100vw - var(--m) - var(--m)); border: 1px solid var(--andura-color-line); background: var(--andura-color-surface); }
+.example-switcher nav > * { display: flex; align-items: center; min-height: calc(var(--tgt) * var(--s));
+  padding: var(--andura-space-8) var(--andura-space-16); color: var(--andura-color-text); }
+.example-switcher nav > * + * { border-top: 1px solid var(--andura-color-line); }
+.example-switcher nav a:hover, .example-switcher nav .current-example { background: var(--andura-color-surface-lift); }
+.example-switcher .current-example { font-weight: var(--andura-font-weight-medium); color: var(--andura-color-ultramarine-text); }
 
 .band { flex: none; background: var(--andura-color-surface); }
 .band .r { min-height: calc(var(--row) * var(--s)); display: flex; align-items: center; gap: var(--andura-space-16); padding: 0 var(--m); position: relative; }
@@ -227,7 +244,9 @@ input[type="range"]:disabled { opacity: var(--andura-opacity-dim); }
   .top { gap: var(--andura-space-8); height: auto; min-height: var(--andura-size-header-phone); }
   .top .facts, .top > .label, .viewport .legend, .estop { display: none; }
   .top .h1 { white-space: normal; line-height: 1.2; font-size: calc(var(--andura-type-h1-phone-fontSize) * var(--s)); color: var(--andura-color-text); }
-  .mobile-panel { display: inline-flex; margin-left: auto; padding: 0 var(--andura-space-8); border: 0; color: var(--studio-lavender); }
+  .example-switcher { margin-left: auto; }
+  .example-switcher summary { display: list-item; align-content: center; min-height: var(--andura-size-touch-min); }
+  .mobile-panel { display: inline-flex; padding: 0 var(--andura-space-8); border: 0; color: var(--studio-lavender); }
   .main { flex-direction: column; overflow: hidden; gap: 0; }
   .viewport-wrap { flex: 1 1 0; min-height: 0; margin: 0; height: auto; background: var(--andura-color-void); }
   .controls {

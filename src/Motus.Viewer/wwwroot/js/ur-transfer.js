@@ -24,8 +24,10 @@ export async function create(view, names, boxes) {
     });
     const nodes = Object.fromEntries(links.map(n => [n.name, n]));
     const clay = color => new T.MeshPhongMaterial({ color, shininess: 12, specular: 0x19191d });
-    const white = clay(0xe9e7e2), lilac = clay(0xa78cd9), pink = clay(0xf366a0);
-    const grey = clay(0x474853), dark = clay(0x202126), gold = clay(0xf0af42);
+    const style = getComputedStyle(document.documentElement);
+    const robot = role => clay(style.getPropertyValue('--motus-robot-' + role).trim());
+    const body = robot('body'), joint = robot('joint'), toolHousing = robot('tool'), contact = robot('contact');
+    const white = clay(0xe9e7e2), grey = clay(0x474853), gold = clay(0xf0af42);
     function mesh(parent, geometry, material, x, y, z) {
         const obj = new T.Mesh(geometry, material);
         obj.position.set(x, y, z);
@@ -44,8 +46,9 @@ export async function create(view, names, boxes) {
         geometry.setIndex(new T.BufferAttribute(new Uint32Array(data, offset, indices), 1));
         offset += indices*4;
         geometry.computeVertexNormals();
-        const material = name === 'robotiq_base' ? pink : name.includes('finger_tip') ? grey :
-            /shoulder|wrist_2|knuckle/.test(name) ? lilac : white;
+        const material = name === 'robotiq_base' ? toolHousing :
+            /^robotiq_.*finger/.test(name) ? contact :
+            /shoulder|wrist_2|knuckle|adapter/.test(name) ? joint : body;
         mesh(nodes[name], geometry, material, 0, 0, 0);
     }
     if (offset !== data.byteLength || parts.length !== 17) throw new Error('Invalid CAD assembly');
