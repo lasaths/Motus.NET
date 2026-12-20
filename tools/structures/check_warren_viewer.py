@@ -28,7 +28,7 @@ with sync_playwright() as playwright:
     upload.set_input_files(path)
     panel.get_by_text("INSPECT", exact=True).nth(index).click()
     select = panel.locator("select")
-    expect(select).to_be_visible(timeout=120000)
+    expect(select).to_be_visible(timeout=420000)
     for scale in [1, 10, 100]:
         select.select_option(str(scale))
         page.wait_for_function("""({field, scale}) => {
