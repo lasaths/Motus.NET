@@ -3,9 +3,14 @@
   <PropertyGroup>
     <IsPackable>true</IsPackable>
     <Description>Standalone .NET robotics motion-planning core: neutral robot model, joint states, trajectories, planning interfaces, validation, and JSON/CSV export.</Description>
+    <PackageIcon>motus-package-icon.png</PackageIcon>
     <PackageTags>robotics;motion-planning;trajectory;kinematics;industrial-robots;dotnet</PackageTags>
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="../../resources/branding/motus-package-icon.png" Pack="true" PackagePath="$(PackageIcon)" />
+  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Motus.Geometry" />
