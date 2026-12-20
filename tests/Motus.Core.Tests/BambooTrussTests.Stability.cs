@@ -146,6 +146,16 @@ public partial class BambooTrussTests
         {
             Directory.CreateDirectory(directory);
             File.WriteAllText(Path.Combine(directory, "warren-15kg-over-limit.json"), replay);
+            var comparison = new
+            {
+                point,
+                unstagedLinearM = PreparedFrame.NodalPeak(direct.U),
+                unstagedNonlinearM = bare.CorotationalIncrement(direct).PeakM,
+                stagedLinearM = PreparedFrame.NodalPeak(original.U),
+                stagedNonlinearM = staged.CorotationalIncrement(original).PeakM
+            };
+            File.WriteAllText(Path.Combine(directory, "md-wrench.json"),
+                System.Text.Json.JsonSerializer.Serialize(comparison));
         }
     }
 

@@ -58,7 +58,7 @@ jobs:
           OPENBLAS_NUM_THREADS: "1"
         run: |
           python tools/structures/nonlinear/test_corotational.py
-          python tools/structures/nonlinear/warren.py "${{ runner.temp }}/structural-evidence/warren-15kg-over-limit.json"
+          python tools/structures/nonlinear/warren.py "${{ runner.temp }}/structural-evidence/warren-15kg-over-limit.json" "${{ runner.temp }}/structural-evidence/md-wrench.json"
       - name: Save Warren fields and replay metadata
         uses: actions/upload-artifact@v4
         with:

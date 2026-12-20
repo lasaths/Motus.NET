@@ -90,6 +90,21 @@ if __name__ == "__main__":
     u = peak["SegmentFraction"]
     assert 0 <= u <= 1
     print("Fixed MD fraction",u,"staged Motus bound (mm)",1000*peak["TranslationM"])
+    # Optional paired check for evidence produced by the staged C# experiment.
+    if len(sys.argv) > 2:
+        reference = json.loads(Path(sys.argv[2]).read_text())
+        point = reference["point"]
+        plan = json.loads(Path("src/Motus.Construction/Bamboo/BambooTrussDefaultPlan.json").read_text())
+        base = np.array(plan["Keys"][85]["BaseWorld"]).reshape(4,4)
+        frame, loads, clamp = stage(base, 8)
+        assert point["MemberId"] == "AM"
+        assert abs(point["T"] - (frame.x[clamp,0]+.27)/.24) < 1e-10
+        loads[clamp] += [point[key] for key in ("Fx","Fy","Fz","Mx","My","Mz")]
+        for linear, key, tolerance in [(True,"unstagedLinearM",1e-6),(False,"unstagedNonlinearM",1e-4)]:
+            q, _ = frame.solve(loads, steps=12, linear=linear)
+            measured = norm(q[:,:3]).max()
+            print("Matched wrench",key,"Python m",measured,"C# m",reference[key])
+            assert abs(measured-reference[key]) < tolerance
     rows = study(u,8,8,[1,5,10,15])
     refined = study(u,16,16,[15])
     assert abs(refined[-1]["peak_mm"]-rows[-1]["peak_mm"]) < .1
