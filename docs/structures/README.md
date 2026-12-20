@@ -41,6 +41,9 @@ if (study.Best is { } winner)
 {
     var frame = StagedFrame.Prepare(winner.Model, stages).Stage(load.Stage);
     var solution = frame.Solve(load.Loads);
+    var peaks = frame.EvaluateMemberPeaks(solution, "AB");
+    Console.WriteLine($"Translation bound {peaks.TranslationM.UpperBound:G6} m");
+    Console.WriteLine($"Sample {peaks.TranslationM.SampleValue:G6} m at x/L = {peaks.TranslationM.Position:G6}");
     File.WriteAllText("cantilever.svg", FrameSvg.Render(solution, amplification: 100));
 }
 ```
@@ -60,6 +63,21 @@ Colour indicates the larger sampled endpoint translation on each plotted segment
 The legend gives percentages and the header gives physical millimetres.
 The SVG is an oblique projection and magnifies displacements only.
 It cannot establish clearances, display actual flange geometry or resolve geometry parallel to the viewing direction.
+
+## Member extrema
+
+Call `EvaluateMemberPeaks` on the frame that produced the solution.
+Translation and chord deviation are in metres. Rotation is in radians.
+Each field has its own governing location. `Position` is the fraction from
+member end A of the largest evaluated sample. Use `UpperBound` for limit checks.
+The difference from `SampleValue` measures the remaining magnitude interval.
+Flat fields can have many valid locations.
+
+The solver splits each element at point loads and bounds polynomial fields
+with Bernstein control points. Recursive subdivision stops within 10⁻¹² in
+the field's SI unit or at depth 20. The upper bound survives the depth cap.
+This bounds the interpolated model. It does not bound modelling error or
+the uncertainty in the peak location.
 
 ## Verification criteria
 

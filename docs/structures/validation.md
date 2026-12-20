@@ -90,3 +90,30 @@ Endpoint responses under combined torsion and bending do not isolate torsional
 stiffness. These comparisons do not verify the maximum displacement along a
 member or its location, local stresses, geometric nonlinearity, general joint
 compliance or physical behaviour of grips, steel frames or bamboo assemblies.
+
+## Closed-form member extrema
+
+[MemberPeakReferenceTests](../../tests/Motus.Core.Tests/MemberPeakReferenceTests.cs)
+uses two independent solutions of the small-displacement Euler–Bernoulli equations.
+Lengths are in metres, forces in newtons, angles in radians and rigidities in N·m².
+
+- A simply supported beam carries a downward force P at fraction a = 0.3.
+  On the longer side, with u measured from the right support as a fraction of L,
+  the deflection magnitude is P L³ a u (1 − a² − u²) / (6 EI).
+  Its derivative vanishes at u = √((1 − a²) / 3). The maximum slope magnitude
+  occurs at the left support. Rotate the model and load by 90° and check the
+  signed reactions and displaced components, with one and seven elements.
+- For a cantilever with transverse tip loads the translation vector scales with
+  t²(3 − t)/2 relative to its tip value, where t = x/L. Subtract the chord t.
+  The deviation peaks at t = 1 − 1/√3 with magnitude 1/(3√3) times tip translation.
+  Unequal bending rigidities and a simultaneous torque check axis assignment,
+  end rotations and the twist T L / GJ for one, four and twelve elements.
+- Equal loads on equal springs move both ends by P/k. Absolute displacement
+  remains nonzero while rotation and chord deviation vanish. A single pinned
+  support leaves a mechanism and must prevent a solve.
+
+Both bending cases use dense and sparse storage. Compare sampled and bounded
+norms within 2 × 10⁻¹¹ m or rad, allowing for the 10⁻¹² subdivision threshold
+and floating-point solution error. Test the peak coordinate within 10⁻⁴ of
+the span for these curved profiles only. The logs include the relative solver
+residual and minimum scaled pivot. The pivot is a diagnostic, not a condition number.

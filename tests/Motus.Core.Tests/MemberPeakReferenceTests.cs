@@ -1,8 +1,9 @@
 using Motus.Construction.Structures;
+using Xunit.Abstractions;
 
 namespace Motus.Core.Tests;
 
-public class MemberPeakReferenceTests
+public class MemberPeakReferenceTests(ITestOutputHelper output)
 {
     const double L = 2, EI = 20000, P = 120, A = 0.3;
 
@@ -41,6 +42,7 @@ public class MemberPeakReferenceTests
             var u = Math.Sqrt((1 - A * A) / 3);
             var maximum = P * L * L * L * A * u * u * u / (3 * EI);
             var slope = P * L * L * (1 - A) * A * (2 - A) / (6 * EI);
+            output.WriteLine($"Point load {storage}/{count}, rotated={rotated}: error {peaks.TranslationM.UpperBound - maximum:E4} m, location error {peaks.TranslationM.Position - (1 - u):E4}, residual {solution.RelativeResidual:E4}, pivot {frame.MinPivotRatio:E4}");
             Peak(peaks.TranslationM, maximum, 1 - u);
             Peak(peaks.ChordDeviationM, maximum, 1 - u);
             Peak(peaks.RotationRad, slope, 0);
@@ -82,5 +84,44 @@ public class MemberPeakReferenceTests
         var frame = PreparedFrame.Prepare(Beam(false, 1, new FrameSupport("A", FrameDofs.Translations)));
         Assert.Equal(FrameStatus.Mechanism, frame.Status);
         Assert.Throws<InvalidOperationException>(() => frame.Solve(Array.Empty<MemberWrench>()));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    [InlineData(12)]
+    public void TipWrenchSeparatesTorsionBiaxialBendingAndChord(int count)
+    {
+        const double ey = 40000, ez = 20000, gj = 15000, fy = -90, fz = 60, torque = 18;
+        var model = Beam(false, count, new FrameSupport("A")) with
+        {
+            Members = new[] { new FrameMember("AB", "A", "B", new FrameSection(1e8, ey, ez, gj, 0)) }
+        };
+        foreach (var storage in new[] { MatrixStorage.Dense, MatrixStorage.Sparse })
+        {
+            var frame = PreparedFrame.Prepare(model with { Storage = storage });
+            var solution = frame.Solve(new[] { new MemberWrench("AB", 1, 0, fy, fz, torque) });
+            var tip = solution.Node("B");
+            var y = fy * L * L * L / (3 * ez);
+            var z = fz * L * L * L / (3 * ey);
+            var twist = torque * L / gj;
+            Near(y, tip.Y);
+            Near(z, tip.Z);
+            Near(twist, tip.Rx);
+            Near(-fz * L * L / (2 * ey), tip.Ry);
+            Near(fy * L * L / (2 * ez), tip.Rz);
+            var root = solution.Reactions["A"];
+            Near(-torque, root[3], 1e-7);
+            Near(L * fz, root[4], 1e-7);
+            Near(-L * fy, root[5], 1e-7);
+            var peaks = frame.EvaluateMemberPeaks(solution, "AB");
+            var magnitude = Math.Sqrt(y * y + z * z);
+            var slope = 1.5 * magnitude / L;
+            Peak(peaks.TranslationM, magnitude, 1);
+            Peak(peaks.RotationRad, Math.Sqrt(twist * twist + slope * slope), 1);
+            Peak(peaks.ChordDeviationM, magnitude / (3 * Math.Sqrt(3)), 1 - 1 / Math.Sqrt(3));
+            Assert.InRange(solution.RelativeResidual, 0, 1e-7);
+            output.WriteLine($"Tip wrench {storage}/{count}: error {peaks.TranslationM.UpperBound - magnitude:E4} m, twist error {tip.Rx - twist:E4} rad, residual {solution.RelativeResidual:E4}, pivot {frame.MinPivotRatio:E4}");
+        }
     }
 }
