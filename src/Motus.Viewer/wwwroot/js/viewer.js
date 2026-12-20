@@ -577,8 +577,12 @@
     window.addEventListener('resize', resize);
     resize();
 
-    function loop() {
+    var lastDraw = -Infinity;
+    function loop(now) {
       requestAnimationFrame(loop);
+      // The robot is stationary while a requested structural sample awaits the scan.
+      if (view.dataset.seeking === 'true' && now - lastDraw < 200) return;
+      lastDraw = now;
       renderer.render(scene, camera);
     }
     requestAnimationFrame(loop);

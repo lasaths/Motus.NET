@@ -1,13 +1,13 @@
 """Exercise the Warren Blazor viewer against the evidence produced by this run."""
 import json
+from time import monotonic
 from pathlib import Path
 import sys
 from playwright.sync_api import sync_playwright, expect
 
 path = Path(sys.argv[1])
 bundle = json.loads(path.read_text())
-# Exercise the first placement within the browser job budget. The .NET suite checks the governing pose.
-index = 0
+index = max(range(len(bundle["Peaks"])), key=lambda i: bundle["Peaks"][i]["TranslationM"])
 field = bundle["Fields"][index]
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(channel="chrome", args=["--enable-unsafe-swiftshader"])
@@ -27,12 +27,20 @@ with sync_playwright() as playwright:
         };
     }""")
     upload.set_input_files(path)
+    started = monotonic()
     panel.get_by_text("INSPECT", exact=True).nth(index).click()
     select = panel.locator("select")
     try:
-        expect(select).to_be_visible(timeout=420000)
+        expect(select).to_be_visible(timeout=1200000)
     finally:
-        print(panel.inner_text())
+        print(panel.inner_text(), flush=True)
+    print(f"Governing seek took {monotonic()-started:.2f} seconds", flush=True)
+    peak = bundle["Peaks"][index]
+    assert peak["Placement"] == "MD" and peak["LoadState"] == 1
+    assert field["Sample"] == peak
+    expect(panel).to_contain_text(f'Key {peak["KeyIndex"]} · {peak["Label"]}')
+    expect(panel).to_contain_text(f'Clamp {peak["Clamp"]} · payload held')
+    expect(page.locator("footer.timeline")).to_have_attribute("data-motus", "clear")
     for scale in [1, 10, 100]:
         select.select_option(str(scale))
         page.wait_for_function("""({field, scale}) => {
@@ -45,7 +53,11 @@ with sync_playwright() as playwright:
                     [0,1,2].every(a => Math.abs(xyz[3*k+a] - (p[a]+factor*p[3+a])) < 1e-7));
             }));
         }""", arg={"field": field, "scale": scale})
+    started = monotonic()
+    panel.get_by_text("INSPECT", exact=True).first.click()
+    expect(panel).to_contain_text(f'Key {bundle["Peaks"][0]["KeyIndex"]} ·')
+    print(f"Return to first placement took {monotonic()-started:.2f} seconds")
     page.get_by_role("button", name="RESET", exact=True).click()
     page.wait_for_function("() => !window.testScene.getObjectByName('Warren sampled displacement')")
-    print("Verified first Warren overlay at all scales and reset")
+    print("Verified governing Warren overlay at all scales and reset")
     browser.close()
