@@ -21,7 +21,26 @@
 | [AssemblyPlanner](../src/Motus.Construction/AssemblyPlanner.cs) searches bamboo sequences and can screen structural states. [Optimisation](structural-analysis.md#multi-objective-assembly-optimisation) ranks confirmed paths for a fixed design. Section studies vary designs for fixed cases. | Regenerate handling geometry, contacts, loads and paths when a design changes. Recheck the *physical* displaced geometry before accepting a candidate. |
 | Existing collision replay, optional rigid segment checks and structural sampling answer different questions. | A rigid-path certificate does not cover moving obstacles or a deforming support. Display the coverage of each result separately. |
 
-Follow [ADR 0003](adr/0003-deformation-aware-assembly.md), [ADR 0004](adr/0004-deformation-aware-assembly-core.md) and [ADR 0005](adr/0005-structural-design-boundaries.md). Reuse Core for states, units and trajectories, Geometry for transforms, kinematics and collision, Presets for robot data and Construction for structural analysis and planning. Keep design verification independent of the solver. Viewers and Grasshopper consume solved fields. Add no new library or parallel robot model for this plan.
+Follow [ADR 0003](adr/0003-deformation-aware-assembly.md), [ADR 0004](adr/0004-deformation-aware-assembly-core.md) and [ADR 0005](adr/0005-structural-design-boundaries.md). Keep Core responsible for states, units and trajectories, Geometry for transforms, kinematics and collision, and Presets for robot data. Viewers and Grasshopper consume solved fields.
+
+## Architecture and migration
+
+The agreed long-term names are **Motus.Structures** and **Motus.Assembly**. Today both capabilities ship in [Motus.Construction](../src/Motus.Construction/Motus.Construction.csproj). Establish the boundary inside that project first. Preserve its public namespaces and package identity under ADR 0005 while measuring whether separate binaries benefit consumers.
+
+| Target | Owns | Boundary test |
+| --- | --- | --- |
+| `Motus.Structures` | Material and section data, frame analysis, supports, connections, load history, stability, verification and section studies for prescribed loads | Analyse a steel frame from explicit loads and supports without loading a robot, bamboo cell or sequence planner. |
+| `Motus.Assembly` | Task ordering, construction events, ownership, grasp and support changes, robot motion, replay and sequence optimisation | Plan and replay rigid assembly with structural checks disabled and no structural solver initialisation. |
+
+**Interaction** belongs at the boundary. Assembly converts robot postures and construction events into loads, restraints and active members. Structures returns reactions, displacements and check results. Assembly updates physical geometry, rechecks motion and decides whether to replan. Structures must never call back into the sequence planner. Joint design and path optimisation belongs with this orchestration. Keep section-only optimisation in Structures.
+
+### Migration checklist
+
+- [ ] **Map dependencies alongside S10.1.** Inventory public types, project and package references, embedded resources, serialised names and consumers in the viewer and Grasshopper. Identify robot dependencies inside the current Structures folder before moving files.
+- [ ] **Separate responsibilities in place.** Use Assembly and Structures folders plus internal namespaces for new code. Keep robot-specific adapters on the assembly side. Move existing code incrementally with boundary tests. Avoid parallel models or speculative projects.
+- [ ] **Decide on extraction after both boundary tests pass.** Record a successor ADR with measured dependency or independent distribution benefits, upgrade costs and the proposed dependency graph. If separate binaries add no practical benefit, retain the two logical modules in one package. This decision does not block the first coupled demonstration.
+- [ ] **If extracting, preserve consumers.** Keep structural integration optional for rigid plans. Verify package dependencies as well as runtime behaviour. Document the mapping from existing public types, support old callers through a compatibility package or adapters, and explicitly version breaking namespace changes. Type forwarding alone cannot rename a public type.
+- [ ] **Prove compatibility before retiring the old package.** Build a consumer against the previous package and test it against the proposed upgrade. Exercise both NuGet and project-reference builds, legacy plan loading, the embedded Warren plan, Grasshopper and all viewer routes. Require unchanged engineering results and default replay. Publish migration and rollback instructions before removing any compatibility layer.
 
 ## First integrated milestone
 
