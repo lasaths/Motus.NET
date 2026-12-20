@@ -1,4 +1,5 @@
 using Motus.Construction;
+using Motus.Construction.Structures;
 
 namespace Motus.Core.Tests;
 
@@ -113,6 +114,33 @@ public partial class BambooTrussTests
         }
         var worst = peaks.MaxBy(p => p.TranslationM)!;
         Assert.True(worst.TranslationM > limits.MaxDeflectionM);
+        Assert.Equal(85, worst.KeyIndex);
+        Assert.Equal(0, worst.LoadState);
+        var original = result.StructuralPeaks.Single(p => p.Placement == worst.Placement).Solution!;
+        var staged = original.Frame;
+        var point = Assert.Single(staged.RecoverPointLoads(original));
+        _out.WriteLine($"MD applied wrench {point}");
+        var bare = PreparedFrame.Prepare(staged.Model);
+        var direct = bare.Solve(new[] { point });
+        _out.WriteLine($"MD unstaged nodal {PreparedFrame.NodalPeak(direct.U)*1000:G10} mm, bound {direct.MaxTranslationM*1000:G10} mm");
+        Assert.Equal(staged.SelfWeight!.U, staged.CorotationalIncrement(staged.SelfWeight!).U);
+        foreach (var kg in new[] { 1,5,10,15 })
+        {
+            var scale = kg/15.0;
+            var load = new MemberWrench(point.MemberId,point.T,point.Fx*scale,point.Fy*scale,
+                point.Fz*scale,point.Mx*scale,point.My*scale,point.Mz*scale);
+            var linear = staged.Solve(new[] { load });
+            if (kg==15) Assert.Equal(original.MaxTranslationM,linear.MaxTranslationM,8);
+            var nonlinear = staged.CorotationalIncrement(linear);
+            _out.WriteLine($"MD {kg} kg: staged nodal {PreparedFrame.NodalPeak(linear.U)*1000:G10} mm, bound {linear.MaxTranslationM*1000:G10} mm, nonlinear nodal {nonlinear.PeakM*1000:G10} mm, residual {nonlinear.Residual:G5}, iterations {nonlinear.Iterations}");
+            Assert.InRange(nonlinear.Residual,0,2e-6);
+            if (kg==15)
+            {
+                Assert.True(nonlinear.PeakM > limits.MaxDeflectionM);
+                var fine = staged.CorotationalIncrement(linear,24);
+                Assert.InRange(Math.Abs(fine.PeakM-nonlinear.PeakM),0,1e-6);
+            }
+        }
         var directory = Environment.GetEnvironmentVariable("MOTUS_EVIDENCE_DIRECTORY");
         if (!string.IsNullOrEmpty(directory))
         {
