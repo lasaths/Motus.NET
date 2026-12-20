@@ -37,6 +37,10 @@ with sync_playwright() as pw:
             window.testGrip = {};
             THREE.Mesh.prototype.onBeforeRender = function() {
                 const part = this.parent?.name?.startsWith("robotiq_") ? this.parent.name : this.name;
+                if (part === 'workpiece') {
+                    window.testWorkpiece = (this.userData.baseMat || this.material).color.getHex();
+                    return;
+                }
                 if (!/^(robotiq_|[LR]-grip )/.test(part)) return;
                 const material = this.userData.baseMat || this.material;
                 window.testGrip[part] = (material.uniforms?.pigment.value || material.color).getHex();
@@ -56,7 +60,7 @@ with sync_playwright() as pw:
                 return parts.every(([part, actual]) => {
                     const openToken = /finger| (jaw|rail)/.test(part) ? '--motus-robot-contact' :
                         /knuckle|adapter/.test(part) ? '--motus-robot-joint' : '--motus-grip-open';
-                    return actual === hex(state === 'closed' ? '--andura-color-text' : openToken);
+                    return actual === hex(state === 'closed' ? '--andura-color-ultramarine' : openToken);
                 });
             }""", arg=[name, state])
 
@@ -67,6 +71,11 @@ with sync_playwright() as pw:
             assert_grip("L-grip", "closed")
             assert_grip("R-grip", "open")
         initial = capture()
+        page.wait_for_function("""() => {
+            const style = getComputedStyle(document.documentElement);
+            const material = new THREE.Color(style.getPropertyValue('--motus-workpiece').trim());
+            return window.testWorkpiece === material.getHex();
+        }""")
         home = page.evaluate("window.testCamera")
         assert home and home[0], f"{route}: expected orthographic projection"
         assert len(initial) > 10000, f"{route}: unexpectedly empty drawing"

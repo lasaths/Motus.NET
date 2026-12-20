@@ -7,7 +7,9 @@
   --motus-robot-body: var(--andura-color-text);
   --motus-robot-joint: var(--andura-color-3d-link-line);
   --motus-grip-open: var(--andura-color-3d-detail);
-  --motus-grip-closed: var(--andura-color-text);
+  /* Viewer-specific exception: blue grip state is paired with OPEN/CLOSED text. */
+  --motus-grip-closed: var(--andura-color-ultramarine);
+  --motus-workpiece: #C2AC93;
   --motus-robot-contact: var(--andura-color-3d-edge);
 }
 
