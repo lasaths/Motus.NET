@@ -58,7 +58,7 @@ public partial class BambooTrussTests
                 Assert.Equal(new[] { a[3], a[7], a[11], x, y, z }, curve.Points[i]);
             }
         }
-        var swapped = imported with { Fields = fields.Reverse().ToArray() };
+        var swapped = imported with { Fields = Enumerable.Reverse(fields).ToArray() };
         Assert.Throws<InvalidDataException>(() => BambooPeakReplay.Read(System.Text.Json.JsonSerializer.Serialize(swapped), build));
         var governing = imported.Peaks.MaxBy(p => p.TranslationM)!;
         Assert.Null(BambooPeakReplay.ReplayError(build.Keys, governing));
