@@ -62,16 +62,20 @@ public sealed record SectionProfile(string Id, double AreaM2, double IyM4, doubl
 public static class EuropeanSections
 {
     // Orange Book: dimensions in mm, area in cm², inertias in cm⁴, warping in dm⁶.
+    private const string ExpansionCheckedOn = "2026-12-20";
     static SectionProfile Rolled(string id, int table, double height, double width, double kgM, double area,
-        double iy, double iz, double torsion, double warping) =>
+        double iy, double iz, double torsion, double warping, string checkedOn = "2026-12-18") =>
         new(id, area * 1e-4, iy * 1e-8, iz * 1e-8, torsion * 1e-8,
             2e-5 * iy / height, 2e-5 * iz / width,
-            new($"ArcelorMittal Orange Book, section properties, {id}, 2026-12-18", Evidence.Manufacturer,
+            new($"ArcelorMittal Orange Book, section properties, {id}, {checkedOn}", Evidence.Manufacturer,
                 $"https://orangebook.arcelormittal.com/node/{table}"))
         { CatalogueSteelKgM = kgM, WarpingM6 = warping * 1e-6 };
 
     public static SectionProfile IPE100 { get; } = Rolled("IPE 100", 6, 100, 55, 8.1, 10.3, 171, 15.9, 1.16, .000350);
     public static SectionProfile HEA100 { get; } = Rolled("HE 100 A", 234, 96, 100, 16.7, 21.2, 349, 134, 5.28, .00258);
     public static SectionProfile HEB100 { get; } = Rolled("HE 100 B", 234, 100, 100, 20.4, 26, 450, 167, 9.33, .00338);
-    public static IReadOnlyList<SectionProfile> All { get; } = Array.AsReadOnly(new[] { IPE100, HEA100, HEB100 });
+    public static SectionProfile IPE120 { get; } = Rolled("IPE 120", 6, 120, 64, 10.4, 13.2, 318, 27.7, 1.69, .000890, ExpansionCheckedOn);
+    public static SectionProfile HEA120 { get; } = Rolled("HE 120 A", 234, 114, 120, 19.9, 25.3, 606, 231, 6.04, .00647, ExpansionCheckedOn);
+    public static SectionProfile HEB120 { get; } = Rolled("HE 120 B", 234, 120, 120, 26.7, 34.0, 864, 318, 13.9, .00941, ExpansionCheckedOn);
+    public static IReadOnlyList<SectionProfile> All { get; } = Array.AsReadOnly(new[] { IPE100, HEA100, HEB100, IPE120, HEA120, HEB120 });
 }
