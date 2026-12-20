@@ -23,7 +23,7 @@
   var j1, j2, j3, j4, j5, jaw, mount;
   var anchorGroup = null, anchorMarkers = [];
   var lNeg, lPos, rNeg, rPos, strut;
-  var gripHousings, gripOpen, gripClosed;
+  var gripPigments, gripOpen, gripClosed;
   var strutPool = [];
   var footprintRoot = null;
   var axisGroups = [];
@@ -52,8 +52,8 @@
     mesh.add(lines);
   }
   var mats = {
-    pole: new THREE.MeshLambertMaterial({ color: 0x45454e }),
-    strut: new THREE.MeshLambertMaterial({ color: 0xd9a457 }),
+    pole: face('edge'),
+    strut: face('joint-line'),
     node: face('edge')
   };
 
@@ -146,13 +146,11 @@
           vec3 innerSize = halfSize - min(vec3(0.0055), halfSize * 0.7);
           vec3 offset = localPosition - clamp(localPosition, -innerSize, innerSize);
           vec3 n = normalize(normalMatrix * offset);
-          // Broad key, cool bounce and a soft rim, in camera space.
+          // Neutral key, fill and soft rim, in camera space.
           float key = max(0.0, dot(n, normalize(vec3(-0.45, 0.84, 0.58))));
           float fill = max(0.0, dot(n, normalize(vec3(0.85, 0.2, 0.42))));
           float rim = pow(1.0 - abs(n.z), 3.0);
-          vec3 light = vec3(0.46, 0.45, 0.51)
-                     + key * vec3(0.56, 0.54, 0.50)
-                     + fill * vec3(0.19, 0.18, 0.22);
+          float light = 0.46 + key * 0.54 + fill * 0.20;
           vec3 matte = pigment * light + vec3(0.12 * rim + 0.07 * key * key);
           // Fine object-space grain stays attached to each moving part.
           vec3 grain = fract(floor(localPosition * 1700.0) * vec3(0.1031, 0.1030, 0.0973));
@@ -483,6 +481,7 @@
     var byName = {};
     gripOpen = gripColour('open');
     gripClosed = gripColour('closed');
+    gripPigments = [[], []];
     cell.parts.forEach(function (p) {
       var parent = linkGroup[p.link];
       if (!parent) return;
@@ -492,10 +491,13 @@
       parent.add(mesh);
       registerCollider(p.name, [mesh]);
       byName[p.name] = mesh;
+      if (/^[LR]-grip /.test(p.name)) {
+        var pigment = mesh.material.uniforms.pigment.value;
+        gripPigments[p.name[0] === 'L' ? 0 : 1].push({ value: pigment, open: pigment.clone() });
+      }
     });
     lNeg = byName['L-grip jaw-']; lPos = byName['L-grip jaw+'];
     rNeg = byName['R-grip jaw-']; rPos = byName['R-grip jaw+'];
-    gripHousings = [byName['L-grip body'], byName['R-grip carriage']];
 
     var sr = cell.strut.radius, sl = cell.strut.length;
     // Node rings at ±0.3·length (±0.09 m on the 0.30 m ICD strut) so shorter canes keep them on the cane.
@@ -625,8 +627,6 @@
         // Torus lies in its XY plane: turn its normal (+Z) onto the clamped slot axis.
         var ax = new THREE.Vector3(a.axis[0], a.axis[1], a.axis[2]).normalize();
         m.ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), ax);
-        // ANDURA: clamped = color.text (normal state, no hue); cane in hand = color.ultramarine (selection/commanded).
-        m.ring.material.color.set(ink(a.held ? 'ultramarine' : 'text'));
         var text = a.held ? a.gripper + ' holds cane' : a.gripper + ' clamped on ' + a.on + (a.isBase ? ' (base)' : '');
         if (text !== m.text) {
           if (m.label) scene.remove(m.label);
@@ -674,9 +674,9 @@
     rPos.position.x = robot.right;
     // Update the underlying tints. An active Motus collision still wins on the rendered mesh.
     [p.leftClosed, p.rightClosed].forEach(function (closed, i) {
-      var mesh = gripHousings[i];
-      var material = mesh && (mesh.userData.baseMat || mesh.material);
-      if (material) material.uniforms.pigment.value.copy(closed ? gripClosed : gripOpen);
+      gripPigments[i].forEach(function (pigment) {
+        pigment.value.copy(closed ? gripClosed : pigment.open);
+      });
     });
     renderer.domElement.dataset.motusPose = 'ready';
     if (p.struts && p.struts.length) {
@@ -777,14 +777,94 @@
     if (el) el.textContent = new Date().toTimeString().slice(0, 8);
   }
   setInterval(tickClock, 1000);
-  window.anduraConfirmAck = function () {
-    var d = document.getElementById('ack');
-    if (d && d.showModal) d.showModal();
+  // Acknowledging only silences this simulated alarm's pulse; it never clears a collision.
+  var ackDialogRow = null;
+  function canAck(row) {
+    return row && row.isConnected && !row.hasAttribute('data-acked');
+  }
+  function ackRow(row) {
+    if (!canAck(row)) return;
+    row.setAttribute('data-acked', '');
+    row.querySelector('.ack-word').textContent = 'ACKED';
+    row.querySelectorAll('.acts button').forEach(function (b) { b.setAttribute('aria-disabled', 'true'); });
+  }
+  window.anduraConfirmAck = function (button) {
+    var row = button.closest('.p1');
+    var dialog = document.getElementById('ack');
+    if (!canAck(row) || !dialog || dialog.open || !button.getClientRects().length) return;
+    ackDialogRow = row;
+    dialog.showModal();
   };
   window.anduraAcked = function () {
-    var d = document.getElementById('ack');
-    if (d) d.close();
-    document.body.classList.add('acked');
-    document.querySelectorAll('.band .ack-word').forEach(function (e) { e.textContent = 'ACKED'; });
+    var dialog = document.getElementById('ack');
+    if (!dialog || !dialog.open) return;
+    dialog.close();
+    ackRow(ackDialogRow);
+    ackDialogRow = null;
   };
+
+  var hold = null;
+  function cancelHold() {
+    if (!hold) return;
+    clearTimeout(hold.timer);
+    hold.button.removeAttribute('data-holding');
+    hold.button.removeAttribute('data-hold-ready');
+    hold = null;
+  }
+  function beginHold(button, pointerId, key) {
+    var row = button.closest('.p1');
+    if (hold || !canAck(row) || !button.getClientRects().length) return;
+    var duration = parseFloat(getComputedStyle(button).getPropertyValue('--andura-motion-duration-hold'));
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    hold = { button: button, row: row, pointerId: pointerId, key: key,
+      started: performance.now(), duration: duration };
+    button.setAttribute('data-holding', '');
+    hold.timer = setTimeout(function () {
+      if (canAck(row)) button.setAttribute('data-hold-ready', '');
+    }, duration);
+  }
+  function finishHold() {
+    var done = hold;
+    cancelHold();
+    if (done && done.button.getClientRects().length && performance.now() - done.started >= done.duration)
+      ackRow(done.row);
+  }
+  function inside(e, button) {
+    var r = button.getBoundingClientRect();
+    return e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var b = e.target.closest('.ack-hold');
+    if (b && e.isPrimary && e.button === 0) beginHold(b, e.pointerId, null);
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (hold && e.pointerId === hold.pointerId && !inside(e, hold.button)) cancelHold();
+  });
+  document.addEventListener('pointerup', function (e) {
+    if (!hold || e.pointerId !== hold.pointerId) return;
+    if (inside(e, hold.button)) finishHold(); else cancelHold();
+  });
+  document.addEventListener('pointercancel', function (e) {
+    if (hold && e.pointerId === hold.pointerId) cancelHold();
+  });
+  document.addEventListener('contextmenu', function (e) {
+    if (e.target.closest('.ack-hold')) e.preventDefault();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { cancelHold(); return; }
+    var b = e.target.closest('.ack-hold');
+    if (!b || (e.key !== ' ' && e.key !== 'Enter')) return;
+    e.preventDefault();
+    if (!e.repeat) beginHold(b, null, e.key);
+  });
+  document.addEventListener('keyup', function (e) {
+    if (!hold || hold.key !== e.key) return;
+    e.preventDefault();
+    finishHold();
+  });
+  document.addEventListener('focusout', function (e) {
+    if (hold && hold.key && e.target === hold.button) cancelHold();
+  });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) cancelHold(); });
+  window.addEventListener('blur', cancelHold);
 })();

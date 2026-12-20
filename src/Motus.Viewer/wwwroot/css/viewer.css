@@ -1,14 +1,14 @@
 /* Motus.Viewer · ANDURA skin (L1 "3D dominant"). UI tokens
-   from css/andura/andura.css (ANDURA tokens/build, palette v2.2). Fonts: css/andura/andura-fonts.css (IBM Plex, OFL). */
+   from css/andura/andura.css (ANDURA tokens/build, palette v2.3). Fonts: css/andura/andura-fonts.css (IBM Plex, OFL). */
 /* andura.css and andura-fonts.css are linked before this sheet in index.html. */
 
 /* Shared robot finish. Workpieces, fixtures and warning colours are independent. */
 :root {
-  --motus-robot-body: #E5E8ED;
-  --motus-robot-joint: #909DB5;
+  --motus-robot-body: var(--andura-color-text);
+  --motus-robot-joint: var(--andura-color-3d-link-line);
   --motus-grip-open: var(--andura-color-3d-detail);
   --motus-grip-closed: var(--andura-color-text);
-  --motus-robot-contact: #454B5B;
+  --motus-robot-contact: var(--andura-color-3d-edge);
 }
 
 :root { --s: var(--andura-text-scale-100);
@@ -53,7 +53,7 @@ body { display: flex; overflow: hidden; font-family: var(--andura-font-family-sa
   letter-spacing: var(--andura-type-label-tracking); text-transform: uppercase; color: var(--andura-color-muted); }
 .text, .label.text { color: var(--andura-color-text); }
 .muted { color: var(--andura-color-muted); }
-.accent { color: var(--andura-color-ultramarine-text); }
+.accent, .controls p a { color: var(--andura-color-ultramarine-text); }
 .em { color: var(--andura-color-emergency); }
 .unit { text-transform: none; }
 .h1 { font-weight: var(--andura-font-weight-medium); font-size: calc(var(--h1) * var(--s)); line-height: var(--h1-lh); color: var(--andura-color-muted); }
@@ -91,7 +91,11 @@ body { display: flex; overflow: hidden; font-family: var(--andura-font-family-sa
 .band .edge { position: absolute; left: 0; top: 0; bottom: 0; width: var(--andura-space-4); }
 .p1 .edge { background: var(--andura-color-emergency); animation: pulse var(--andura-motion-duration-pulse) ease-in-out infinite; }
 .p2 .edge { background: var(--andura-color-caution); }
-body.acked .p1 .edge { animation: none; }
+.p1[data-acked] .edge { animation: none; }
+.band .ack-hold { display: none; }
+.band .ack-hold[data-holding] { opacity: var(--andura-opacity-dim); }
+.band .ack-hold[data-hold-ready] { opacity: 1; }
+.band .acts [aria-disabled="true"] { opacity: var(--andura-opacity-dim); cursor: default; }
 .band .acts { margin-left: auto; display: flex; gap: var(--andura-space-8); align-items: center; flex: none; }
 @keyframes pulse { 50% { opacity: var(--andura-motion-pulse-min-opacity); } }
 @media (prefers-reduced-motion: reduce) { .p1 .edge { animation: none; } }
@@ -209,6 +213,10 @@ input[type="range"]:disabled { opacity: var(--andura-opacity-dim); }
 /* tablet / phone reflow: task blocks are a pointer-only shortcut (too narrow for 56 px targets); on touch the scrub
    track is the target and fills the bar. Column stays beside the viewport on tablet, under it on phone. */
 @media (max-width: 1279px) {
+  .example-switcher summary, .controls :is(button, input[type="range"], p a) {
+    min-width: var(--andura-size-touch-min); min-height: var(--andura-size-touch-min);
+  }
+  .controls p a { display: inline-flex; align-items: center; }
   .estop { display: none; }
   .tl-blocks { display: none; }
   .tl-body { justify-content: center; }
@@ -312,6 +320,10 @@ input[type="range"]:disabled { opacity: var(--andura-opacity-dim); }
   .band .r { gap: var(--andura-space-8); padding-block: var(--andura-space-8); }
   .band .r .trunc { order: 1; flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
   .band .acts { display: flex; }
+  .band .ack-confirm { display: none; }
+  .band .ack-hold { display: inline-flex; touch-action: none;
+    min-width: var(--andura-size-touch-min); min-height: var(--andura-size-touch-min); }
+
   dialog { max-width: 100%; }
   .timeline {
     height: auto; gap: 0; flex-direction: column-reverse; align-items: stretch;
