@@ -660,7 +660,7 @@
         if (_motusState == "clear" && Math.Abs(_t - peak.PlaybackFraction) <= 1e-12)
         {
             _selectedPeak = peak;
-            _evidenceNote = "Evidence matches this nominal replay."
+            _evidenceNote = "Evidence matches this nominal replay.";
         }
         else _evidenceNote = "Motus stopped replay before the selected sample.";
         await PushPoseAsync();

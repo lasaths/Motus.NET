@@ -52,8 +52,6 @@ jobs:
         env:
           MOTUS_NATIVE_STUB: "1"
           MOTUS_EVIDENCE_DIRECTORY: ${{ runner.temp }}/structural-evidence
-      - name: Build Warren viewer
-        run: dotnet build src/Motus.Viewer/Motus.Viewer.csproj -c Release
       - name: Save Warren fields and replay metadata
         uses: actions/upload-artifact@v4
         with:
@@ -61,3 +59,16 @@ jobs:
           path: ${{ runner.temp }}/structural-evidence
           if-no-files-found: error
           retention-days: 30
+  viewer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+      - name: Build Warren viewer
+        run: dotnet build src/Motus.Viewer/Motus.Viewer.csproj -c Release
