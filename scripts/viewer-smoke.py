@@ -146,6 +146,35 @@ with sync_playwright() as pw:
                                       value)
                         assert_grip("R-grip", state)
                     page.locator(".tl-controls button:last-of-type").click()
+                if route == "bamboo-truss":
+                    # This manual pose contacts anchor A. Acknowledgement must not clear that stop.
+                    joint = page.locator(".row.jog").nth(2).locator('input[type="range"]')
+                    joint.evaluate("""el => {
+                        el.value = el.min;
+                        el.dispatchEvent(new Event('input', { bubbles: true }));
+                    }""")
+                    alarm = page.locator(".band .p1")
+                    alarm.wait_for()
+                    hold = alarm.locator(".ack-hold")
+                    word = alarm.locator(".ack-word")
+                    hold.click()
+                    assert word.inner_text() == "UNACK"
+                    hold.hover()
+                    page.mouse.down()
+                    page.mouse.move(1, 0)
+                    page.mouse.up()
+                    assert word.inner_text() == "UNACK"
+                    hold.hover()
+                    page.mouse.down()
+                    alarm.locator(".ack-hold[data-hold-ready]").wait_for()
+                    assert word.inner_text() == "UNACK", "hold should commit only after release"
+                    page.mouse.up()
+                    alarm.locator('.ack-word:text-is("ACKED")').wait_for()
+                    assert alarm.is_visible()
+                    assert page.locator(".viewer-container").get_attribute("data-motus") == "manual-hit"
+                    page.screenshot(path=f"{output}/bamboo-truss-phone-acknowledged.png")
+                    page.locator(".tl-controls button:last-of-type").click()
+                    alarm.wait_for(state="hidden")
             assert page.locator(".demo-links a").count() == 2
             toggle.click()
             first_field.wait_for(state="hidden")

@@ -777,14 +777,94 @@
     if (el) el.textContent = new Date().toTimeString().slice(0, 8);
   }
   setInterval(tickClock, 1000);
-  window.anduraConfirmAck = function () {
-    var d = document.getElementById('ack');
-    if (d && d.showModal) d.showModal();
+  // Acknowledging only silences this simulated alarm's pulse; it never clears a collision.
+  var ackDialogRow = null;
+  function canAck(row) {
+    return row && row.isConnected && !row.hasAttribute('data-acked');
+  }
+  function ackRow(row) {
+    if (!canAck(row)) return;
+    row.setAttribute('data-acked', '');
+    row.querySelector('.ack-word').textContent = 'ACKED';
+    row.querySelectorAll('.acts button').forEach(function (b) { b.setAttribute('aria-disabled', 'true'); });
+  }
+  window.anduraConfirmAck = function (button) {
+    var row = button.closest('.p1');
+    var dialog = document.getElementById('ack');
+    if (!canAck(row) || !dialog || dialog.open || !button.getClientRects().length) return;
+    ackDialogRow = row;
+    dialog.showModal();
   };
   window.anduraAcked = function () {
-    var d = document.getElementById('ack');
-    if (d) d.close();
-    document.body.classList.add('acked');
-    document.querySelectorAll('.band .ack-word').forEach(function (e) { e.textContent = 'ACKED'; });
+    var dialog = document.getElementById('ack');
+    if (!dialog || !dialog.open) return;
+    dialog.close();
+    ackRow(ackDialogRow);
+    ackDialogRow = null;
   };
+
+  var hold = null;
+  function cancelHold() {
+    if (!hold) return;
+    clearTimeout(hold.timer);
+    hold.button.removeAttribute('data-holding');
+    hold.button.removeAttribute('data-hold-ready');
+    hold = null;
+  }
+  function beginHold(button, pointerId, key) {
+    var row = button.closest('.p1');
+    if (hold || !canAck(row) || !button.getClientRects().length) return;
+    var duration = parseFloat(getComputedStyle(button).getPropertyValue('--andura-motion-duration-hold'));
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    hold = { button: button, row: row, pointerId: pointerId, key: key,
+      started: performance.now(), duration: duration };
+    button.setAttribute('data-holding', '');
+    hold.timer = setTimeout(function () {
+      if (canAck(row)) button.setAttribute('data-hold-ready', '');
+    }, duration);
+  }
+  function finishHold() {
+    var done = hold;
+    cancelHold();
+    if (done && done.button.getClientRects().length && performance.now() - done.started >= done.duration)
+      ackRow(done.row);
+  }
+  function inside(e, button) {
+    var r = button.getBoundingClientRect();
+    return e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var b = e.target.closest('.ack-hold');
+    if (b && e.isPrimary && e.button === 0) beginHold(b, e.pointerId, null);
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (hold && e.pointerId === hold.pointerId && !inside(e, hold.button)) cancelHold();
+  });
+  document.addEventListener('pointerup', function (e) {
+    if (!hold || e.pointerId !== hold.pointerId) return;
+    if (inside(e, hold.button)) finishHold(); else cancelHold();
+  });
+  document.addEventListener('pointercancel', function (e) {
+    if (hold && e.pointerId === hold.pointerId) cancelHold();
+  });
+  document.addEventListener('contextmenu', function (e) {
+    if (e.target.closest('.ack-hold')) e.preventDefault();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { cancelHold(); return; }
+    var b = e.target.closest('.ack-hold');
+    if (!b || (e.key !== ' ' && e.key !== 'Enter')) return;
+    e.preventDefault();
+    if (!e.repeat) beginHold(b, null, e.key);
+  });
+  document.addEventListener('keyup', function (e) {
+    if (!hold || hold.key !== e.key) return;
+    e.preventDefault();
+    finishHold();
+  });
+  document.addEventListener('focusout', function (e) {
+    if (hold && hold.key && e.target === hold.button) cancelHold();
+  });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) cancelHold(); });
+  window.addEventListener('blur', cancelHold);
 })();
