@@ -10,6 +10,7 @@ internal sealed class UrTransfer(UrTransfer.Cycle plan)
     internal string[] Names => plan.Names;
     internal double Duration => plan.Frames[^1].Time;
     internal double Carry => plan.Carry;
+    internal int GraspGapMm => At(plan.Grasp).GapMm;
 
     internal Frame At(double time)
     {

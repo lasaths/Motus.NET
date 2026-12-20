@@ -23,6 +23,7 @@
   var j1, j2, j3, j4, j5, jaw, mount;
   var anchorGroup = null, anchorMarkers = [];
   var lNeg, lPos, rNeg, rPos, strut;
+  var gripHousings, gripOpen, gripClosed;
   var strutPool = [];
   var footprintRoot = null;
   var axisGroups = [];
@@ -38,6 +39,9 @@
     var value = style.getPropertyValue('--andura-color-' + name).trim();
     if (!value) throw new Error('Missing ANDURA colour: ' + name);
     return value;
+  }
+  function gripColour(state) {
+    return new THREE.Color(style.getPropertyValue('--motus-grip-' + state).trim());
   }
   function face(role) {
     return new THREE.MeshLambertMaterial({ color: ink('3d-' + role) });
@@ -58,7 +62,7 @@
     c.width = 256; c.height = 128;
     var g = c.getContext('2d');
     g.clearRect(0, 0, 256, 128);
-    g.font = '600 64px "IBM Plex Mono", monospace';
+    g.font = '500 64px "IBM Plex Mono", monospace';
     g.fillStyle = css;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -125,7 +129,7 @@
     var colour = style.getPropertyValue('--motus-robot-' + role).trim();
     return new THREE.ShaderMaterial({
       uniforms: {
-        pigment: { value: new THREE.Color(colour) },
+        pigment: { value: role === 'tool' ? gripOpen.clone() : new THREE.Color(colour) },
         halfSize: { value: new THREE.Vector3().fromArray(part.size).multiplyScalar(0.5) }
       },
       vertexShader: `
@@ -294,11 +298,13 @@
     });
   }
 
-  window.initThreeJs = function (cellJson) {
+  window.initThreeJs = async function (cellJson) {
     if (typeof THREE === 'undefined') {
       throw new Error('Three.js is not loaded (check lib/three/three.min.js).');
     }
     if (ready) return;
+    // 3D labels rasterise once; wait for Plex so their texture never bakes in the browser fallback.
+    await document.fonts.load('500 1em "IBM Plex Mono"');
     var cell = typeof cellJson === 'string' ? JSON.parse(cellJson) : cellJson;
     if (!cell || !cell.parts) throw new Error('initThreeJs needs the Motus cell description.');
 
@@ -475,10 +481,13 @@
     // Arm boxes straight from the URDF <collision> entries Motus.NET checks (link frame == group frame).
     var linkGroup = { mount: mount, link_1: j1, link_2: j2, link_3: j3, link_4: j4, link_5: j5 };
     var byName = {};
+    gripOpen = gripColour('open');
+    gripClosed = gripColour('closed');
     cell.parts.forEach(function (p) {
       var parent = linkGroup[p.link];
       if (!parent) return;
       var mesh = new THREE.Mesh(new THREE.BoxGeometry(p.size[0], p.size[1], p.size[2]), partMaterial(p));
+      mesh.name = p.name;
       mesh.position.set(p.pos[0], p.pos[1], p.pos[2]);
       parent.add(mesh);
       registerCollider(p.name, [mesh]);
@@ -486,6 +495,7 @@
     });
     lNeg = byName['L-grip jaw-']; lPos = byName['L-grip jaw+'];
     rNeg = byName['R-grip jaw-']; rPos = byName['R-grip jaw+'];
+    gripHousings = [byName['L-grip body'], byName['R-grip carriage']];
 
     var sr = cell.strut.radius, sl = cell.strut.length;
     // Node rings at ±0.3·length (±0.09 m on the 0.30 m ICD strut) so shorter canes keep them on the cane.
@@ -662,6 +672,12 @@
     lPos.position.x = robot.left;
     rNeg.position.x = -robot.right;
     rPos.position.x = robot.right;
+    // Update the underlying tints. An active Motus collision still wins on the rendered mesh.
+    [p.leftClosed, p.rightClosed].forEach(function (closed, i) {
+      var mesh = gripHousings[i];
+      var material = mesh && (mesh.userData.baseMat || mesh.material);
+      if (material) material.uniforms.pigment.value.copy(closed ? gripClosed : gripOpen);
+    });
     renderer.domElement.dataset.motusPose = 'ready';
     if (p.struts && p.struts.length) {
       ensureStrutPool(p.struts.length);

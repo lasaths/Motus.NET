@@ -15,7 +15,7 @@
 <div class="andura viewer-container" data-motus="@_motusState" data-alarms="@(HasAlarm ? "1" : null)">
     <header class="top">
         <span class="brand"><img class="mark" src="motus-badge.svg" alt="Motus" width="32" height="32" /></span>
-        <h1 class="h1 trunc" tabindex="-1" title="Bamboo truss · Warren truss over a pit">Bamboo truss · Warren over pit</h1>
+        <h1 class="h1 trunc" tabindex="-1" title="Bamboo truss · Warren truss over a pit"><span class="full-title">Bamboo truss · Warren over pit</span><span class="compact-title">Bamboo truss</span></h1>
         <span class="facts">
             <span class="label">CONTROL <span class="text">LOCAL</span></span>
             <span class="label live">DATA <span class="text">PLAN REPLAY</span></span>
@@ -23,8 +23,8 @@
         </span>
         <ViewerLinks Current="bamboo-truss/" InHeader="true" />
         <button type="button" class="mobile-panel hit" aria-controls="viewer-controls"
-                aria-expanded="@(_showControls ? "true" : "false")" @onclick="() => _showControls = !_showControls">
-            @(_showControls ? "Back to 3D" : "Controls")
+                aria-expanded="@(_showControls ? "true" : "false")" aria-label="@(_showControls ? "Back to 3D" : "Controls")" @onclick="() => _showControls = !_showControls">
+            @(_showControls ? "3D" : "Controls")
         </button>
     </header>
 
@@ -61,6 +61,10 @@
     <main class="main @(_showControls ? "editing" : "")">
         <div class="viewport-wrap viewport">
             <div id="viewport"></div>
+            <div class="grip-states" role="group" aria-label="Gripper states">
+                <ViewerGripStatus Name="L-grip" Closed="LeftGripClosed" />
+                <ViewerGripStatus Name="R-grip" Closed="RightGripClosed" />
+            </div>
             <div class="legend label">ORTHO · HOME TO RESET · <span class="text">RING</span> CLAMPED · <span class="accent">RING</span> CANE IN HAND@(IsStop ? " · " : "")@if (IsStop) {<span class="em">RED</span><span> MOTUS HIT</span>}</div>
         </div>
 
@@ -278,6 +282,10 @@
     private string _motusNote = "";
 
     private double[] _qDeg = BambooIcdMotion.HomeDeg.ToArray();
+    // Use the same closure tolerance as BambooTrussScan.ClampsAt.
+    private const double ClosedJawToleranceMm = 0.5;
+    private bool? LeftGripClosed => _threeReady ? _gL <= BambooTrussLayout.JawClosedMm + ClosedJawToleranceMm : null;
+    private bool? RightGripClosed => _threeReady ? _gR <= BambooTrussLayout.JawClosedMm + ClosedJawToleranceMm : null;
     private double _gL = BambooTrussLayout.JawClosedMm;
     private double _gR = 40;
     private int _hold;
@@ -540,6 +548,8 @@
             strut,
             struts,
             axesVisible = _axesVisible,
+            leftClosed = LeftGripClosed == true,
+            rightClosed = RightGripClosed == true,
             hitParts = HitParts()
         };
         await JS.InvokeVoidAsync("setBambooPose", JsonSerializer.Serialize(payload));

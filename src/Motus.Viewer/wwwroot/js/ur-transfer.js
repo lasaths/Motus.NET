@@ -26,7 +26,10 @@ export async function create(view, names, boxes) {
     const clay = color => new T.MeshPhongMaterial({ color, shininess: 12, specular: 0x19191d });
     const style = getComputedStyle(document.documentElement);
     const robot = role => clay(style.getPropertyValue('--motus-robot-' + role).trim());
-    const body = robot('body'), joint = robot('joint'), toolHousing = robot('tool'), contact = robot('contact');
+    const body = robot('body'), joint = robot('joint'), contact = robot('contact');
+    const gripColour = state => style.getPropertyValue('--motus-grip-' + state).trim();
+    const gripOpen = gripColour('open'), gripClosed = gripColour('closed');
+    const toolHousing = clay(gripOpen);
     const white = clay(0xe9e7e2), grey = clay(0x474853), gold = clay(0xf0af42);
     function mesh(parent, geometry, material, x, y, z) {
         const obj = new T.Mesh(geometry, material);
@@ -127,8 +130,9 @@ export async function create(view, names, boxes) {
     reset();
     observer.observe(view);
     return {
-        show(frame, follow) {
+        show(frame, follow, closed) {
             tracking = follow;
+            toolHousing.color.set(closed ? gripClosed : gripOpen);
             links.forEach((node,i) => {
                 node.matrix.set(...frame.links[i]);
                 node.matrixWorldNeedsUpdate = true;

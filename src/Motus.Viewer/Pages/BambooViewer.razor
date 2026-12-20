@@ -15,7 +15,7 @@
 <div class="andura viewer-container" data-motus="@_motusState">
     <header class="top">
         <span class="brand"><img class="mark" src="motus-badge.svg" alt="Motus" width="32" height="32" /></span>
-        <h1 class="h1 trunc" tabindex="-1" title="ICD / LIS bamboo arm">ICD / LIS bamboo arm</h1>
+        <h1 class="h1 trunc" tabindex="-1" title="ICD / LIS bamboo arm"><span class="full-title">ICD / LIS bamboo arm</span><span class="compact-title">Bamboo arm</span></h1>
         <span class="facts">
             <span class="label">CONTROL <span class="text">LOCAL</span></span>
             <span class="label live">DATA <span class="text">PLAN REPLAY</span></span>
@@ -23,14 +23,18 @@
         </span>
         <ViewerLinks Current="bamboo/" InHeader="true" />
         <button type="button" class="mobile-panel hit" aria-controls="viewer-controls"
-                aria-expanded="@(_showControls ? "true" : "false")" @onclick="() => _showControls = !_showControls">
-            @(_showControls ? "Back to 3D" : "Controls")
+                aria-expanded="@(_showControls ? "true" : "false")" aria-label="@(_showControls ? "Back to 3D" : "Controls")" @onclick="() => _showControls = !_showControls">
+            @(_showControls ? "3D" : "Controls")
         </button>
     </header>
 
     <main class="main @(_showControls ? "editing" : "")">
     <div class="viewport-wrap">
         <div id="viewport"></div>
+        <div class="grip-states" role="group" aria-label="Gripper states">
+            <ViewerGripStatus Name="L-grip" Closed="LeftGripClosed" />
+            <ViewerGripStatus Name="R-grip" Closed="RightGripClosed" />
+        </div>
     </div>
 
     <aside id="viewer-controls" class="controls">
@@ -166,7 +170,12 @@
     private string _motusNote = "";
 
     private double[] _qDeg = BambooIcdMotion.HomeDeg.ToArray();
-    private double _gL = 24;
+    private const double SupportJawMm = 24;
+    private const double ClosedJawToleranceMm = 0.5;
+    private bool? LeftGripClosed => _robotReady ? _gL <= SupportJawMm + ClosedJawToleranceMm : null;
+    private bool? RightGripClosed => _robotReady && _keys.FirstOrDefault(k => k.Label == "Close") is { } close
+        ? _gR <= close.GR + ClosedJawToleranceMm : null;
+    private double _gL = SupportJawMm;
     private double _gR = 40;
     private int _hold;
     private string _label = "Home";
@@ -296,7 +305,7 @@
         }
         var sample = BambooIcdMotion.Sample(_keys, t);
         _qDeg = sample.Q;
-        _gL = 24;
+        _gL = SupportJawMm;
         _gR = sample.GR;
         _hold = sample.Hold;
         _label = sample.Label;
@@ -347,6 +356,8 @@
             robot = _cell.DisplayPose(_qDeg, _gL, _gR),
             strut,
             axesVisible = _axesVisible,
+            leftClosed = LeftGripClosed == true,
+            rightClosed = RightGripClosed == true,
             hitParts = HitParts()
         };
         await JS.InvokeVoidAsync("setBambooPose", JsonSerializer.Serialize(payload));
@@ -480,7 +491,7 @@
         _manual = false;
         _tasks = BambooIcdMotion.DefaultTasks();
         _scrub = 0;
-        _gL = 24;
+        _gL = SupportJawMm;
         RefreshMotion(apply: true);
         await PushFramesAsync();
         await PushPoseAsync();
