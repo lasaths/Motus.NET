@@ -9,7 +9,7 @@ public class ClearanceReferenceTests(ITestOutputHelper output)
     const double Half = 1.0 / 64, Gap = 0.015, Limit = 0.005, Travel = 0.125;
 
     // Equal endpoint loads and springs translate a guide along Y without bending.
-    static double Shift(double forceN)
+    static double Shift(double forceN, double? amplification = null)
     {
         FrameSupport Spring(string id) => new(id, FrameDofs.All & ~FrameDofs.Uy,
             new double[] { 0, 10000, 0, 0, 0, 0 });
@@ -19,6 +19,7 @@ public class ClearanceReferenceTests(ITestOutputHelper output)
             new[] { Spring("A"), Spring("B") }, (0, 0, 0), 2));
         var s = frame.Solve(new[] { new MemberWrench("guide", 0, 0, forceN, 0),
             new MemberWrench("guide", 1, 0, forceN, 0) });
+        if (amplification.HasValue) Assert.NotEmpty(FrameSvg.Render(s, amplification.Value));
         var peak = frame.EvaluateMemberPeaks(s, "guide");
         Assert.InRange(peak.RotationRad.UpperBound, 0, 1e-11);
         Assert.InRange(peak.ChordDeviationM.UpperBound, 0, 1e-11);
@@ -62,7 +63,11 @@ public class ClearanceReferenceTests(ITestOutputHelper output)
 
         public bool IsCollisionFree(JointState state, CollisionScene scene)
         {
-            var gap = Distance(state.Positions[0], shift + state.Positions[1], 2 * Half + Gap);
+            var stop = Assert.Single(scene.Objects);
+            Assert.Equal(CollisionShape.Box, stop.Shape);
+            Assert.Equal(Half, stop.ExtentX);
+            Assert.Equal(Half, stop.ExtentY);
+            var gap = Distance(state.Positions[0] - stop.Pose.X, shift + state.Positions[1], stop.Pose.Y);
             if (gap >= Limit) return true;
             FirstFailureM ??= gap;
             return false;
@@ -70,11 +75,11 @@ public class ClearanceReferenceTests(ITestOutputHelper output)
     }
 
     // Two ideal prismatic coordinates in metres. Only two candidate routes are in scope.
-    static (string Route, double? Gap, string? FirstError) Search(double loadN, double retract, int budget)
+    static (string Route, double? Gap, string? FirstError) Search(double loadN, double retract, int budget, double? amplification = null)
     {
         var robot = new RobotModel(new RobotPreset { ModelName = "XY slide", AxisCount = 2,
             JointLimits = new[] { new JointLimit(-Travel, Travel), new JointLimit(-Half, 0) } });
-        var checker = new SampleChecker(Shift(loadN));
+        var checker = new SampleChecker(Shift(loadN, amplification));
         var scene = new CollisionScene(new[] { Box("stop", 0, 2 * Half + Gap) });
         var options = new PlanningOptions { CollisionScene = scene, CollisionChecker = checker,
             MaxJointStepRadians = Half, TimeStepSeconds = 0.1, MaxJointVelocityRadiansPerSecond = 1 };
@@ -100,6 +105,8 @@ public class ClearanceReferenceTests(ITestOutputHelper output)
         Assert.Contains(0.6.ToString("F4"), result.FirstError!);
         output.WriteLine($"Transfer, slide/stop: {result.FirstError} gap {result.Gap:G6} m, limit {Limit:G6} m");
         Assert.Equal(result, Search(120, Half, 2));
+        Assert.Equal(result, Search(120, Half, 2, 1));
+        Assert.Equal(result, Search(120, Half, 2, 100));
         Assert.Equal("budget exhausted", Search(120, Half, 1).Route);
         Assert.Equal("candidates exhausted", Search(120, 0.001, 2).Route);
     }
