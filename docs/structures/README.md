@@ -151,7 +151,7 @@ check is enabled. These are sampled static states with ideal supports.
 The default omits retained fields to avoid keeping solver factors in memory.
 JSON always omits the solver object graph. The structural evidence workflow
 exports a self-contained HTML report and JSON metadata for the Warren test.
-The workflow also exports `warren-replay.json` (schema version 1). Open
+The workflow also exports `warren-replay.json` (schema version 2 with retained fields). Open
 the Warren viewer's **Structural samples** panel and select this file. The
 import must match the layout and the complete nominal task/key/cycle/build
 identity; matching a timestamp alone is insufficient. Inspecting a peak
@@ -159,7 +159,13 @@ seeks through the existing collision scan. If the sampled side of a load
 transition cannot be represented by ordinary playback, the viewer reports
 that limitation instead of displaying the wrong load state. Changing the
 motion invalidates the imported evidence. The viewer reports the sampled
-magnitude and load state; displaced centreline geometry remains in the
-standalone HTML report. Imported values are not authenticated or recalculated
+magnitude and load state. Version 1 remains readable for nominal inspection.
+Version 2 samples each active member at 33 evenly spaced stations in the
+Warren viewer coordinate system (Y up). Each point stores reference XYZ and
+displacement XYZ in metres. Cyan dashed lines show reference centrelines and
+amber lines show reference plus 1, 10 or 100 times displacement. Only 1×
+shows physical scale. Lines are drawn through occluding objects for visibility.
+The robot and collision scan stay nominal. Sampling can miss intermediate
+extrema. The importer limits this fixture to 32 curves and 100 m per component. Imported values are not authenticated or recalculated
 by the viewer; use only the evidence workflow's own artifacts. Default
 playback and the cached plan are unchanged.

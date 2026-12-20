@@ -42,6 +42,24 @@ public partial class BambooTrussTests
         Assert.True(r.StructuralPeaks.Max(x => x.TranslationM) > 0);
         var replay = BambooPeakReplay.Write(build, r.StructuralPeaks);
         var imported = BambooPeakReplay.Read(replay, build);
+        Assert.Equal(2, imported.Version);
+        var fields = imported.Fields!;
+        Assert.Equal(r.StructuralPeaks.Count(), fields.Length);
+        foreach (var field in fields)
+        {
+            var solution = r.StructuralPeaks.Single(p => p.Placement == field.Sample.Placement).Solution!;
+            Assert.Equal(solution.Frame.Model.Members.Select(m => m.Id), field.Curves.Select(c => c.Member));
+            foreach (var curve in field.Curves)
+            for (var i = 0; i <= 32; i++)
+            {
+                var point = solution.Frame.EvaluateMember(solution, curve.Member, i / 32.0);
+                var a = point.ReferenceFrame;
+                var (x, y, z) = point.Displacement;
+                Assert.Equal(new[] { a[3], a[7], a[11], x, y, z }, curve.Points[i]);
+            }
+        }
+        var swapped = imported with { Fields = fields.Reverse().ToArray() };
+        Assert.Throws<InvalidDataException>(() => BambooPeakReplay.Read(System.Text.Json.JsonSerializer.Serialize(swapped), build));
         var governing = imported.Peaks.MaxBy(p => p.TranslationM)!;
         Assert.Null(BambooPeakReplay.ReplayError(build.Keys, governing));
         var shipped = Assert.IsType<BambooTrussMotion.TrussBuild>(BambooTrussMotion.LoadCachedDefaultPlan());

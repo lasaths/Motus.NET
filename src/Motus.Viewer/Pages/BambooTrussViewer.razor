@@ -60,6 +60,10 @@
     <main class="main @(_showControls ? "editing" : "")">
         <div class="viewport-wrap viewport">
             <div id="viewport"></div>
+            @if (_selectedPeak is not null && _evidence?.Fields is not null)
+            {
+                <div style="position:absolute;top:12px;left:12px;background:#102131;color:white;padding:6px;pointer-events:none">Displacement @(_scale)× · nominal robot</div>
+            }
             <div class="legend label">ORTHO · HOME TO RESET · <span class="text">RING</span> CLAMPED · <span class="accent">RING</span> CANE IN HAND@(IsStop ? " · " : "")@if (IsStop) {<span class="em">RED</span><span> MOTUS HIT</span>}</div>
         </div>
 
@@ -180,7 +184,7 @@
 
             <details class="sect">
                 <summary class="hit label">STRUCTURAL SAMPLES <span class="chev">›</span></summary>
-                <p class="note">Load warren-replay.json from a verified Warren run. This inspects the matching nominal posture; the report contains the displaced geometry.</p>
+                <p class="note">Load warren-replay.json from a verified Warren run.</p>
                 <InputFile OnChange="LoadStructuralEvidence" disabled="@(!IsRobotReady)" accept=".json,application/json" />
                 @if (!string.IsNullOrEmpty(_evidenceNote))
                 {
@@ -198,6 +202,21 @@
                 }
                 @if (_selectedPeak is { } selected)
                 {
+                    @if (_evidence?.Fields is not null)
+                    {
+                        <label class="note">Displacement display
+                            <select @bind="_scale" @bind:after="PushPoseAsync">
+                                <option value="1">1× physical</option>
+                                <option value="10">10×</option>
+                                <option value="100">100×</option>
+                            </select>
+                        </label>
+                        <p class="note">Cyan dashed reference · amber displaced centrelines. Robot and collision scan remain nominal.</p>
+                    }
+                    else
+                    {
+                        <p class="note">Legacy file contains nominal poses only.</p>
+                    }
                     <p class="note">Key @selected.KeyIndex · @selected.Label · @selected.PlaybackFraction.ToString("P4")</p>
                     <p class="note">Clamp @selected.Clamp · payload @(selected.LoadState == 1 ? "held" : selected.LoadState == 2 ? "released" : "empty") · robot @(selected.RobotOnFrame ? "on frame" : "externally supported")</p>
                     <p class="note">Peak @((selected.TranslationM * 1000).ToString("F5")) mm · self-weight @((selected.SelfWeightTranslationM * 1000).ToString("F5")) mm. Sampled first-order results, not a continuous clearance check.</p>
@@ -301,6 +320,7 @@
     private BambooTrussMotion.TrussBuild? _replayBuild;
     private BambooPeakReplay.Bundle? _evidence;
     private BambooBuildSearch.StagePeak? _selectedPeak;
+    private int _scale = 1;
     private string _evidenceNote = "";
     private BambooTrussScan? _trussScan;
     private string _motionError = "";
@@ -574,6 +594,8 @@
             strut,
             struts,
             axesVisible = _axesVisible,
+            structural = _selectedPeak is { } peak && _evidence?.Fields is { } fields
+                ? new { scale = _scale, curves = fields.Single(f => f.Sample == peak).Curves } : null,
             hitParts = HitParts()
         };
         await JS.InvokeVoidAsync("setBambooPose", JsonSerializer.Serialize(payload));
@@ -622,6 +644,8 @@
     private async Task LoadStructuralEvidence(InputFileChangeEventArgs e)
     {
         InvalidateEvidence();
+        _scale = 1;
+        await PushPoseAsync();
         var build = _replayBuild;
         if (!IsRobotReady || build is null || !string.IsNullOrEmpty(_motionError))
         {
@@ -651,6 +675,7 @@
             _replayBuild is null || _trussScan is null || !string.IsNullOrEmpty(_motionError)) return;
         if (BambooPeakReplay.ReplayError(_keys, peak) is { } error)
         {
+            await PushPoseAsync();
             _evidenceNote = error;
             return;
         }
@@ -857,11 +882,12 @@
         await PushPoseAsync();
     }
 
-    private void OnGait(int index, ChangeEventArgs e)
+    private async Task OnGait(int index, ChangeEventArgs e)
     {
         InvalidateEvidence();
         _replayBuild = null;
         _tasks[index].Gait = e.Value?.ToString();
+        await PushPoseAsync();
     }
 
     private async Task OnIdentity(int index, ChangeEventArgs e)
@@ -875,7 +901,7 @@
         InvalidateEvidence();
         _replayBuild = null;
         _tasks[index].Object = e.Value?.ToString() ?? "";
-        return Task.CompletedTask;
+        return PushPoseAsync();
     }
 
     private async Task OnJawMm(int index, ChangeEventArgs e)

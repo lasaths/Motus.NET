@@ -7,7 +7,46 @@ namespace Motus.Construction;
 /// This checks consistency, not authenticity or structural safety. The viewer must still enforce its motion scan.</summary>
 public static class BambooPeakReplay
 {
-    public sealed record Bundle(int Version, string Layout, string Motion, BambooBuildSearch.StagePeak[] Peaks);
+    public sealed record Bundle(int Version, string Layout, string Motion, BambooBuildSearch.StagePeak[] Peaks)
+    {
+        public Field[]? Fields { get; init; }
+    }
+
+    public sealed record Curve(string Member, double[][] Points);
+    public sealed record Field(BambooBuildSearch.StagePeak Sample, Curve[] Curves);
+
+    private static Field Capture(BambooBuildSearch.StagePeak peak)
+    {
+        var solution = peak.Solution!;
+        if (solution.MaxTranslationM != peak.TranslationM)
+            throw new InvalidDataException("Retained solution differs from the reported peak.");
+        var frame = solution.Frame;
+        return new Field(peak, frame.Model.Members.Select(member =>
+            new Curve(member.Id, Enumerable.Range(0, 33).Select(i =>
+            {
+                var point = frame.EvaluateMember(solution, member.Id, i / 32.0);
+                var a = point.ReferenceFrame;
+                var (x, y, z) = point.Displacement;
+                return new[] { a[3], a[7], a[11], x, y, z };
+            }).ToArray())).ToArray());
+    }
+
+    private static void CheckField(Field field, BambooBuildSearch.StagePeak peak)
+    {
+        if (field is null || field.Sample != peak || field.Curves is not { Length: > 0 and <= 32 })
+            throw new InvalidDataException("Missing or mismatched structural field.");
+        var names = new HashSet<string>();
+        foreach (var curve in field.Curves)
+        {
+            if (curve is null || string.IsNullOrWhiteSpace(curve.Member) || !names.Add(curve.Member) ||
+                curve.Points is not { Length: 33 })
+                throw new InvalidDataException("Invalid member curve.");
+            foreach (var p in curve.Points)
+                if (p is not { Length: 6 } || p.Any(v => !double.IsFinite(v) || Math.Abs(v) > 100) ||
+                    Math.Sqrt(p[3]*p[3] + p[4]*p[4] + p[5]*p[5]) > peak.TranslationM + 1e-10)
+                    throw new InvalidDataException("Invalid or out-of-bound Warren displacement.");
+        }
+    }
 
     // Structural samples interpolate linearly. The viewer interpolates with smoothstep.
     // Invert smoothstep on [0,1] (monotone) without changing the existing playback.
@@ -36,6 +75,11 @@ public static class BambooPeakReplay
     public static string Write(BambooTrussMotion.TrussBuild build, IReadOnlyList<BambooBuildSearch.StagePeak> peaks)
     {
         var bundle = new Bundle(1, BambooTrussMotion.LayoutFingerprint, MotionIdentity(build), peaks.ToArray());
+        if (peaks.Any(p => p.Solution is not null))
+        {
+            if (peaks.Any(p => p.Solution is null)) throw new InvalidDataException("Incomplete retained fields.");
+            bundle = bundle with { Version = 2, Fields = peaks.Select(Capture).ToArray() };
+        }
         Validate(bundle, build);
         return JsonSerializer.Serialize(bundle);
     }
@@ -49,13 +93,19 @@ public static class BambooPeakReplay
 
     private static void Validate(Bundle bundle, BambooTrussMotion.TrussBuild build)
     {
-        if (bundle.Version != 1) throw new InvalidDataException("Unsupported structural evidence version.");
+        if (bundle.Version is not (1 or 2) || (bundle.Version == 1 && bundle.Fields is not null)) throw new InvalidDataException("Unsupported structural evidence version.");
         if (!string.IsNullOrEmpty(build.Error) || bundle.Layout != BambooTrussMotion.LayoutFingerprint ||
             bundle.Motion != MotionIdentity(build))
             throw new InvalidDataException("Structural evidence does not match this layout and motion.");
         if (bundle.Peaks is null || bundle.Peaks.Length == 0 || bundle.Peaks.Any(p => p is null) ||
             !bundle.Peaks.Select(p => p.Placement).SequenceEqual(build.Built, StringComparer.Ordinal))
             throw new InvalidDataException("Missing or out-of-order placement evidence.");
+        if (bundle.Version == 2)
+        {
+            if (bundle.Fields is null || bundle.Fields.Length != bundle.Peaks.Length)
+                throw new InvalidDataException("Incomplete structural fields.");
+            for (var i = 0; i < bundle.Peaks.Length; i++) CheckField(bundle.Fields[i], bundle.Peaks[i]);
+        }
         foreach (var peak in bundle.Peaks)
         {
             var error = MetadataError(build.Keys, peak);
