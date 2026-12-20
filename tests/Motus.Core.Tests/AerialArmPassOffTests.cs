@@ -208,8 +208,10 @@ public class AerialArmPassOffTests
         Assert.Contains("not_ur_movej", json, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
-    public void AerialHandoff_Then_ExpandMany_FinishesMiniTower_LikeExample10()
+    [Theory]
+    [InlineData(.025, .03, false)]
+    [InlineData(.050, .02, true)]
+    public void AerialHandoff_Then_ExpandMany_FinishesMiniTower_LikeExample10(double layerPitch, double halfSize, bool feasible)
     {
         // Drone delivers the final brick; arm builds stack ×3 then picks from drone (tower ×4).
         var preset = PresetLoader.LoadByModelName("UR5e");
@@ -228,16 +230,16 @@ public class AerialArmPassOffTests
         var grasps = new[]
         {
             GraspAt(0, 0.05, 0),
-            GraspAt(0, 0, 0.025),
-            GraspAt(0, 0.05, 0.025),
+            GraspAt(0, 0, layerPitch),
+            GraspAt(0, 0.05, layerPitch),
             GraspAt(0, 0, 0),
         };
         var places = new[]
         {
             GraspAt(-0.12, 0, 0),
-            GraspAt(-0.12, 0, 0.025),
+            GraspAt(-0.12, 0, layerPitch),
             GraspAt(-0.12, 0.05, 0),
-            GraspAt(-0.12, 0.05, 0.025)
+            GraspAt(-0.12, 0.05, layerPitch)
         };
         var bricks = new CollisionObject[4];
         for (var i = 0; i < 4; i++)
@@ -246,7 +248,7 @@ public class AerialArmPassOffTests
             var pose = Transforms.ToFrame(Transforms.Multiply(
                 Transforms.FromFrame(g),
                 Transforms.FromFrame(new Frame(0, 0, -0.06))));
-            bricks[i] = CollisionObject.Box($"b{i:00}", pose, 0.03, 0.03, 0.03);
+            bricks[i] = CollisionObject.Box($"b{i:00}", pose, halfSize, halfSize, halfSize);
         }
 
         var aerial = AerialRobot();
@@ -277,7 +279,7 @@ public class AerialArmPassOffTests
         var open = new EndEffectorState(new Dictionary<string, double> { ["width"] = 0.085 });
         var close = new EndEffectorState(new Dictionary<string, double> { ["width"] = 0.04 });
         var segs = PickPlaceCycle.ExpandMany(
-            grasps, places, bricks, 0.05, open, close,
+            grasps, places, bricks, feasible ? .075 : .05, open, close,
             options: new PickPlaceOptions { TouchBodies = new[] { "robotiq_2f85" } });
         Assert.Equal(4, segs.OfType<AttachSegment>().Count());
 
@@ -293,6 +295,14 @@ public class AerialArmPassOffTests
                 InitialToolState = open,
                 ToolCapabilities = ToolCapabilities.Robotiq2F85
             });
+        // Original fixture: 60 mm cubes on 25 mm layers interpenetrate during placement.
+        // Keep this case as a rejection test. The clearance case uses 40 mm parts at 50 mm pitch.
+        if (!feasible)
+        {
+            Assert.False(armResult.Success);
+            Assert.Contains(armResult.Messages, m => m.Code == PlanningMessageCodes.PathCollision);
+            return;
+        }
         Assert.True(armResult.Success, string.Join("; ", armResult.Errors));
         Assert.Equal(4, armResult.AttachSpans.Count);
         Assert.Contains(armResult.Trajectory!.Points, p => p.ToolState?.GetValueOrDefault("width") == 0.04);
