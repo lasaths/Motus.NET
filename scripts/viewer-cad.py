@@ -111,6 +111,8 @@ with tempfile.TemporaryDirectory() as tmp:
             raise ValueError("Invalid jaw travel at release")
         print(f"Verified {len(moving)} moving samples at 55 mm and {len(opening)} opening samples, "
               f"worst FK centre error {max(errors):.8g} m")
+        subprocess.run(["python3", ROOT / "tools/structures/steel_seating.py",
+                        OUT / "cycle.json", OUT / "cycle.audit.json"], check=True)
         subprocess.run(["dotnet", "run", "--project", ROOT / "tools/SteelTransfer", "-c", "Release", "--",
                         ROOT / "tools/video/deformation/harness/ur10e_mass.urdf", OUT / "cycle.audit.json",
                         args.reactions or (OUT / "reactions.csv")], check=True)
