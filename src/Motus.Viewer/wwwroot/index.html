@@ -10,7 +10,11 @@
     <link rel="stylesheet" href="css/andura/andura-fonts.css" />
     <link rel="stylesheet" href="css/viewer.css" />
     <script>/* ANDURA contract: ?scale= follows OS text size (text-scale.*) */
-        (function () { var s = parseFloat(new URLSearchParams(location.search).get('scale')); if (s > 0) document.documentElement.style.setProperty('--s', s); })();</script>
+        (function () {
+            var s = parseFloat(new URLSearchParams(location.search).get('scale'));
+            if (s > 0) document.documentElement.style.setProperty('--s', s);
+            if (s >= 1.5) document.documentElement.setAttribute('data-andura-large-type', '');
+        })();</script>
     <link rel="icon" type="image/png" sizes="32x32" href="favicon.png" />
     <link rel="icon" type="image/svg+xml" sizes="any" href="motus-badge.svg" />
     <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />

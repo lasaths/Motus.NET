@@ -9,7 +9,7 @@
 <div class="andura viewer-container">
     <header class="top">
         <span class="brand"><img class="mark" src="motus-badge.svg" alt="Motus" width="32" height="32" /></span>
-        <h1 class="h1 trunc" tabindex="-1" title="UR10e · Pick and place">UR10e · Pick and place</h1>
+        <h1 class="h1 trunc" tabindex="-1" title="UR10e · Pick and place"><span class="full-title">UR10e · Pick and place</span><span class="compact-title">UR10e</span></h1>
         <span class="facts">
             <span class="label">CONTROL <span class="text">LOCAL</span></span>
             <span class="label live">DATA <span class="text">SIMULATION</span></span>
@@ -17,14 +17,17 @@
         </span>
         <ViewerLinks Current="ur10e/" InHeader="true" />
         <button type="button" class="mobile-panel hit" aria-controls="viewer-controls"
-                aria-expanded="@(_showControls ? "true" : "false")" @onclick="() => _showControls = !_showControls">
-            @(_showControls ? "Back to 3D" : "Controls")
+                aria-expanded="@(_showControls ? "true" : "false")" aria-label="@(_showControls ? "Back to 3D" : "Controls")" @onclick="() => _showControls = !_showControls">
+            @(_showControls ? "3D" : "Controls")
         </button>
     </header>
 
     <main class="main @(_showControls ? "editing" : "")">
         <div class="viewport-wrap viewport">
             <div id="viewport" @ref="_view" tabindex="0" aria-label="UR10e simulation. Drag to orbit, pinch or scroll to zoom, Home to reset."></div>
+            <div class="grip-states" role="group" aria-label="Gripper state">
+                <ViewerGripStatus Name="Gripper" Closed="GripClosed" />
+            </div>
             <div class="legend label">DRAG TO ORBIT · HOME TO RESET</div>
         </div>
         <aside id="viewer-controls" class="controls col">
@@ -84,6 +87,8 @@
     private IJSObjectReference? _module, _scene;
     private bool _showControls, _follow, _isPlaying, _disposed;
     private double _time, _speed = 1;
+    private bool? GripClosed => _frame is { } frame && _model is { } model
+        ? frame.GapMm <= model.GraspGapMm : null;
     private double Duration => _model?.Duration ?? 1;
     private int _scrub => (int)Math.Round(_time * 1000 / Duration);
     private int _generation;
@@ -109,7 +114,7 @@
     {
         if (_scene is null || _model is null || _disposed) return;
         _frame = _model.At(_time);
-        await _scene.InvokeVoidAsync("show", _frame, _follow);
+        await _scene.InvokeVoidAsync("show", _frame, _follow, GripClosed == true);
     }
 
     private async Task TogglePlay()

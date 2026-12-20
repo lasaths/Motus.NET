@@ -32,8 +32,34 @@ with sync_playwright() as pw:
                     ...camera.matrixWorld.elements, ...camera.projectionMatrix.elements];
             };
         }""")
+        # Sample the 3D housing materials, not just the accompanying text indicators.
+        page.evaluate("""() => {
+            window.testGrip = {};
+            THREE.Mesh.prototype.onBeforeRender = function() {
+                const key = {"L-grip body": "L-grip", "R-grip carriage": "R-grip"}[this.name] ||
+                    (this.parent?.name === "robotiq_base" ? "Gripper" : null);
+                if (!key) return;
+                const material = this.userData.baseMat || this.material;
+                window.testGrip[key] = (material.uniforms?.pigment.value || material.color).getHex();
+            };
+        }""")
+
+        def assert_grip(name, state):
+            badge = page.locator(f'[data-gripper="{name}"][data-state="{state}"]')
+            badge.wait_for()
+            assert badge.locator(".grip-state-word").inner_text().lower() == state
+            page.wait_for_function("""([name, state]) => {
+                const colour = getComputedStyle(document.documentElement)
+                    .getPropertyValue('--motus-grip-' + state).trim();
+                return window.testGrip[name] === new THREE.Color(colour).getHex();
+            }""", arg=[name, state])
+
         if route == "ur10e":
             page.locator("#viewport").press("Home")
+            assert_grip("Gripper", "open")
+        else:
+            assert_grip("L-grip", "closed")
+            assert_grip("R-grip", "open")
         initial = capture()
         home = page.evaluate("window.testCamera")
         assert home and home[0], f"{route}: expected orthographic projection"
@@ -53,6 +79,7 @@ with sync_playwright() as pw:
             assert gap.inner_text().strip().startswith("83")
             page.get_by_role("button", name="Grasp", exact=True).click()
             assert gap.inner_text().strip().startswith("60")
+            assert_grip("Gripper", "closed")
             page.get_by_role("button", name="Carry", exact=True).click()
             assert phase.inner_text() == "Transfer"
             assert page.locator("#ur-part").inner_text() == "Block held"
@@ -64,6 +91,7 @@ with sync_playwright() as pw:
             page.get_by_label("Follow gripper").uncheck()
             page.get_by_role("button", name="Place", exact=True).click()
             assert page.locator("#ur-part").inner_text() == "At destination"
+            assert_grip("Gripper", "open")
             page.locator(".tl-controls button:last-of-type").click()
             assert page.locator("#ur-part").inner_text() == "At source"
             assert gap.inner_text().strip().startswith("83")
@@ -76,11 +104,17 @@ with sync_playwright() as pw:
         for width, height in [(320, 568), (390, 844), (844, 390)]:
             page.set_viewport_size({"width": width, "height": height})
             capture()
-            for selector in (".playback", ".tl-scrub", ".mobile-panel", ".tl-controls button:last-of-type"):
+            for selector in (".playback", ".tl-scrub", ".mobile-panel", ".example-switcher summary", ".tl-controls button:last-of-type"):
                 box = page.locator(selector).bounding_box()
                 assert box and box["height"] >= 56 and box["width"] >= 56, (route, selector, box)
                 assert 0 <= box["x"] <= width - box["width"] + 1 and 0 <= box["y"] <= height - box["height"] + 1
             if width == 390:
+                assert page.locator(".top .compact-title").is_visible()
+                assert page.locator(".top .h1").evaluate("el => getComputedStyle(el).fontFamily.includes('IBM Plex Sans')")
+                assert page.locator(".example-switcher summary").evaluate(
+                    "el => getComputedStyle(el).fontFamily.includes('IBM Plex Mono')"
+                )
+                assert page.locator(".playback").evaluate("el => getComputedStyle(el).fontWeight === '500'")
                 assert canvas.bounding_box()["height"] > 300
                 page.screenshot(path=f"{output}/{route}-phone.png")
                 play.click()
@@ -96,6 +130,16 @@ with sync_playwright() as pw:
             assert page.locator("#viewer-controls").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
             if width == 390:
                 page.screenshot(path=f"{output}/{route}-controls.png")
+                if route != "ur10e":
+                    if route == "bamboo-truss":
+                        page.get_by_text("MANUAL JOG", exact=False).first.click()
+                    grip = page.locator('input[max="45"][step="0.1"]').last
+                    grip.wait_for()
+                    for value, state in [("14", "closed"), ("40", "open")]:
+                        grip.evaluate("(el, val) => { el.value = val; el.dispatchEvent(new Event('input', { bubbles: true })); }",
+                                      value)
+                        assert_grip("R-grip", state)
+                    page.locator(".tl-controls button:last-of-type").click()
             assert page.locator(".demo-links a").count() == 2
             toggle.click()
             first_field.wait_for(state="hidden")

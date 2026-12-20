@@ -1,0 +1,11 @@
+<span class="grip-state label" data-gripper="@Name" data-state="@State">
+    <span class="grip-glyph" aria-hidden="true"></span>
+    <span>@Name <span class="grip-state-word">@Word</span></span>
+</span>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter] public bool? Closed { get; set; }
+    private string State => Closed is null ? "unknown" : Closed.Value ? "closed" : "open";
+    private string Word => Closed is null ? "Unknown" : Closed.Value ? "Closed" : "Open";
+}
