@@ -101,4 +101,28 @@ with sync_playwright() as pw:
             first_field.wait_for(state="hidden")
         print(f"{route}: rendered, zoomed, reset and resized")
         page.close()
+    for width, height in [(1440, 900), (320, 568)]:
+        page = browser.new_page(viewport={"width": width, "height": height})
+        page.goto(f"{base}/bamboo/?scale=1")
+        for current, label, route in [
+            ("Bamboo arm", "Bamboo truss", "bamboo-truss"),
+            ("Bamboo truss", "UR10e · Pick and place", "ur10e"),
+            ("UR10e · Pick and place", "Bamboo arm", "bamboo"),
+        ]:
+            page.wait_for_function(
+                'document.querySelector(".top .brand img")?.naturalWidth > 0'
+            )
+            page.locator(".example-switcher summary").press("Enter")
+            menu = page.get_by_role("navigation", name="Viewer examples")
+            menu.wait_for()
+            assert menu.locator('[aria-current="page"]').inner_text().strip() == current
+            box = menu.bounding_box()
+            assert box and 0 <= box["x"] <= width - box["width"] + 1, (width, current, box)
+            if width == 320 and current == "Bamboo arm":
+                page.screenshot(path=f"{output}/example-switcher-phone.png")
+            menu.get_by_role("link", name=label, exact=True).click()
+            page.wait_for_url(f"{base}/{route}/?scale=1")
+        page.locator('.example-switcher:not([open])').wait_for()
+        page.close()
+        print(f"examples: all three scenes reachable from the header at {width}px")
     browser.close()

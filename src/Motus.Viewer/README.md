@@ -1,5 +1,8 @@
 # Motus.Viewer — Blazor WebAssembly robot viewer
 
+Use **Examples** in the viewer header to switch between the Bamboo arm, Bamboo truss,
+and UR10e pick-and-place scenes on desktop or mobile.
+
 ### [UR10e pick and place](https://lasaths.github.io/Motus.NET/ur10e/)
 
 Use Play or jump to Grasp, Carry and Place. On phones, open Controls to follow the gripper.

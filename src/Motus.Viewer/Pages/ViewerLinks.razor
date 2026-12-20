@@ -1,15 +1,46 @@
-<nav class="note demo-links" aria-label="Other simulations">
-    @foreach (var demo in Demos)
-    {
-        if (demo.Route != Current)
+@inject NavigationManager Navigation
+
+@if (InHeader)
+{
+    <details class="example-switcher">
+        <summary class="hit">Examples</summary>
+        <nav aria-label="Viewer examples">
+            @foreach (var demo in Demos)
+            {
+                if (demo.Route == Current)
+                {
+                    <span class="current-example" aria-current="page">@demo.Title</span>
+                }
+                else
+                {
+                    <a class="hit" href="@Destination(demo.Route)"
+                       @onclick="() => OpenExample(demo.Route)" @onclick:preventDefault="true">@demo.Title</a>
+                }
+            }
+        </nav>
+    </details>
+}
+else
+{
+    <nav class="note demo-links" aria-label="Other simulations">
+        @foreach (var demo in Demos)
         {
-            <a class="hit text" href="@demo.Route" target="_blank" rel="noopener">@demo.Title ↗</a>
+            if (demo.Route != Current)
+            {
+                <a class="hit text" href="@demo.Route" target="_blank" rel="noopener">@demo.Title ↗</a>
+            }
         }
-    }
-</nav>
+    </nav>
+}
 
 @code {
     [Parameter] public string Current { get; set; } = "";
+    [Parameter] public bool InHeader { get; set; }
+
+    private string Destination(string route) => route + new Uri(Navigation.Uri).Query;
+
+    // Reset each scene's independently managed Three.js state, while keeping the project base path.
+    private void OpenExample(string route) => Navigation.NavigateTo(Destination(route), forceLoad: true);
 
     private static readonly (string Route, string Title)[] Demos =
     {
