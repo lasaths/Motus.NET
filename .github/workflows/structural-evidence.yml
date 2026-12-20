@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - '.github/workflows/structural-evidence.yml'
+      - '.github/workflows/steel-transfer.yml'
+      - 'tools/ViewerPlan/**'
+      - 'scripts/viewer-cad.py'
       - 'scripts/structures/**'
       - 'tools/structures/**'
       - 'tests/fixtures/structures/**'
@@ -14,6 +17,8 @@ permissions:
   contents: read
 
 jobs:
+  steel:
+    uses: ./.github/workflows/steel-transfer.yml
   verify:
     runs-on: ubuntu-latest
     steps:
