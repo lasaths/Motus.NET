@@ -142,8 +142,97 @@ See the [planar generator](../scripts/structures/reference_beam.py) and [PyNite 
 
 | Work item | Evidence and scope | Remaining decision |
 | --- | --- | --- |
-| Baseline S10 | [Planar reference tests](../tests/Motus.Core.Tests/StructuralReferenceTests.cs), [PyNite comparisons](../tests/Motus.Core.Tests/LinearFrameReferenceTests.cs), [domain tests](../tests/Motus.Core.Tests/StructuralDomainTests.cs) | Inventory assertions and reproduce on current master. No fresh solver run is claimed by this document. |
+| Baseline S10 | [Planar reference tests](../tests/Motus.Core.Tests/StructuralReferenceTests.cs), [PyNite comparisons](../tests/Motus.Core.Tests/LinearFrameReferenceTests.cs), [domain tests](../tests/Motus.Core.Tests/StructuralDomainTests.cs) | The rows below record branch-specific runs. Reproduce after integration. |
 | S10.1 and dependency inventory | [PR #96](https://github.com/lasaths/Motus.NET/pull/96) · [Ubuntu evidence run at 6149ad3](https://github.com/lasaths/Motus.NET/actions/runs/50608565383/job/156159470258) | 49 snapshot rows reproduced exactly at stored precision. 25 focused .NET tests passed. Peak scaled spatial error 7.41 × 10⁻⁵ at dualgrip B against 10⁻⁴. Review and merge pending. |
-| Next S10.2 | Independent displacement oracle | Verify interior maxima and their locations. Selected nodal values cannot establish the maximum over a member. |
+| S10.2 | [PR #97](https://github.com/lasaths/Motus.NET/pull/97) · [Ubuntu at 25ab9fc](https://github.com/lasaths/Motus.NET/actions/runs/50610357780/job/156165102352) | Analytical peak 0.80190227 mm at x/L = 0.449243. Bound error ≤ 3.62 × 10⁻¹³ m and sampled location error ≤ 1.07 × 10⁻⁵ of span, below 2 × 10⁻¹¹ m and 10⁻⁴ respectively. No general location tolerance is implied. |
+| S13.1 and S16.1 | [PR #98](https://github.com/lasaths/Motus.NET/pull/98) · [Ubuntu at a5d8e9a](https://github.com/lasaths/Motus.NET/actions/runs/50610535940/job/156165681119) | Prescribed load split in five states including both endpoints. Residuals below 10⁻⁶ N and 10⁻⁶ N·m per component. Contact-driven load sharing remains open. |
+| S17.1 and S17.2 | [PR #99](https://github.com/lasaths/Motus.NET/pull/99) · [Ubuntu at dbc5977](https://github.com/lasaths/Motus.NET/actions/runs/50610608861/job/156165919936) | Nominal 15 mm. Loaded 3 mm at 0.6 s against 5 mm. Retraction and replay pass including 100× graphics. Both budget and candidate exhaustion tested. Sampled XY fixture only. |
+| S19.1 and S25.1 | [PR #101](https://github.com/lasaths/Motus.NET/pull/101) · [Ubuntu at 52694c2](https://github.com/lasaths/Motus.NET/actions/runs/50611892283/job/156169887762) | 78 tests passed. Seven placement fields and unchanged shipped task order. The standalone HTML report and JSON use the same solved samples. Public 3D viewer integration remains open. |
+| S20.1 | [PR #102](https://github.com/lasaths/Motus.NET/pull/102) · [Ubuntu at 8b5c7cc](https://github.com/lasaths/Motus.NET/actions/runs/50643910397) | 37 focused tests plus the steel and original block cycles. 383 steel plan points, 536 exported samples, 281 moving grip checks and 60 jaw-opening checks. The wider grasp fails the opening screen. Full gripper contact physics remains open. |
+
+### Review order
+
+Review #96 before #97. The Warren branch proceeds through #98, #99 and #101.
+The steel branch #102 starts from #97. Preserve both sets of workflow filters
+when combining the branches. Verify the target branch and full platform CI
+after each integration. The focused runs exercise overlapping subsets.
+Do not sum their test counts. Record the reviewer and final commit before
+checking the boxes above.
+
+### Warren reproduction
+
+Use the Linux commands in validation.md on the corresponding branch.
+Set `MOTUS_EVIDENCE_DIRECTORY` to an empty output directory and select
+`FullyQualifiedName~BuildSearch_WithStabilityCheck`. Reopen warren-peaks.html
+and compare the selected placement with warren-peaks.json. JSON values are in
+metres. The rendered labels show mm. The dashed line marks undeformed geometry.
+Display amplification is 100×. PlaybackFraction uses the final normalised
+timeline, including pauses. It has no time unit.
+
+The governing sample is the MD carry at key 90, segment fraction 0.36981132,
+playback 0.656046662. AM supports the robot. The active frame under self-weight
+alone peaks at 0.09697 mm. The coupled peak is 2.35424 mm against a 5 mm test
+limit. These maxima may occur at different points. Never use their difference
+as relative collision displacement. A placement identifies the activity, not
+the member that displaced most. At load transitions several states can share a
+playback coordinate. Preserve payload and clamp metadata alongside the time.
+The replay does not establish physical support compliance or continuous clearance.
+
+### Steel transfer reproduction
+
+Run the Linux workflow on #102, or use the pinned Python dependencies in
+`.github/workflows/steel-transfer.yml` and the reference-test filter
+`FullyQualifiedName~SteelTransferStructuralReferenceTests`. Run
+`python3 scripts/viewer-cad.py --steel-reference --reactions steel-reactions.csv`.
+The original block cycle is a separate regression. The steel mode uses a
+temporary output directory so it cannot overwrite the viewer cycle.
+
+The 600 mm IPE 100 weighs 47.591253 N in this model. Its catalogue area and
+steel density give 8.0855 kg/m. The ideal pedestal carries 372.341493 N with
+the payload and 324.750240 N without it. The arm is externally supported.
+Only payload weight transfers to the destination. The installed cantilever
+is a separate boundary condition. Rolling the section by a quarter turn
+changes its calculated tip translation from 0.00358 to 0.03848 mm.
+The 83 mm opening command leaves 28 mm total envelope clearance in the first
+orientation and a 17 mm shortfall in the second. Reject the wider top grasp
+before trajectory generation. These dimensions describe a bounding box,
+not flange contact or a verified grasp.
+
+The motion experiment uses the pinned robot bundle, six arm collision meshes,
+a gripper box and the CAD finger separation. It explicitly allows the attached
+part to touch the two stations. The 55 mm travel check applies during lift,
+transfer and lowering. During stationary jaw opening the destination supports
+the member while Motus retains logical attachment until detach. Check the
+forward-kinematic centre against the intended destination within 1 mm.
+This tolerance is an experimental input. It does not specify installation fit.
+
+The demonstration mass URDF and CAD bundle use different bases and TCPs.
+Premultiply the inertial model by a half turn about global Z. Postmultiply
+its tool transform by a negative quarter turn about local X. Verify every
+mass-bearing link and the corrected TCP against the CAD matrices at every
+sample. Match drivers by joint name. Express the carried centre through the
+corrected tool offset. The observed maximum matrix component discrepancy
+was 7.84 × 10⁻¹⁰ rounded up, below the 10⁻⁷ numerical alignment threshold.
+
+The reaction audit sums the arm link weights about the world origin using
+the CAD poses, then compares this result with the fixed-base Motus solve.
+The peak pedestal moment was 109.09506 N·m. The largest component discrepancy
+was below 6.44 × 10⁻⁹ N·m. The checks allow 10⁻⁵ N·m and 10⁻⁷ N, to accommodate
+rounded joint origins while detecting load duplication and sign errors.
+The CSV reports SI values. Source and destination reactions follow a prescribed
+ownership rule. They are not contact-solver predictions.
+
+### Next experiments
+
+1. Compare the full part orientation and seating faces at release, including a
+   rotated counterexample with an unchanged centre. Check station collisions
+   away from the named contact intervals. Reject an unsupported transfer.
+2. Replace the massless tool approximation with measured gripper, adapter and
+   finger data. Verify friction, grip capacity, payload offsets and dynamic
+   effects before drawing conclusions about physical handling.
+3. Exercise an alternative approach for the wider roll only with suitable grip
+   geometry. Carry all section and pose changes through collision and load checks.
+4. Bind the Warren 3D viewer to the verified sample identity, including load
+   state, and reject mismatched replay data. Preserve default playback.
 
 **Release policy.** Report progress by demonstrated capability. The original proposed 2.1–3.0 labels overlap existing product work and are not reserved. Assign release numbers through the main roadmap only after evidence review. A passing simulation does not establish regulatory compliance, physical safety or permission to operate hardware.
