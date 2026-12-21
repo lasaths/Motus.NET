@@ -123,6 +123,28 @@ public partial class BambooTrussTests
         var bare = PreparedFrame.Prepare(staged.Model);
         var direct = bare.Solve(new[] { point });
         _out.WriteLine($"MD unstaged nodal {PreparedFrame.NodalPeak(direct.U)*1000:G10} mm, bound {direct.MaxTranslationM*1000:G10} mm");
+        // Hold the recovered wrench and installation assumptions fixed across variants.
+        foreach (var (label, bending, shear) in new[]
+        {
+            ("rigid", double.PositiveInfinity, double.PositiveInfinity),
+            ("rotation", 10000d, double.PositiveInfinity),
+            ("slip", double.PositiveInfinity, 1e6),
+            ("combined", 10000d, 1e6)
+        })
+        {
+            var end = new FrameEndConnection(Uy: shear, Uz: shear, Ry: bending, Rz: bending);
+            var model = staged.Model with
+            {
+                Members = staged.Model.Members.Select(m => m with { EndA = end, EndB = end }).ToArray()
+            };
+            var frame = PreparedFrame.Prepare(model);
+            Assert.Equal(FrameStatus.Success, frame.Status);
+            var response = frame.Solve(new[] { point });
+            var peakM = PreparedFrame.NodalPeak(response.U);
+            Assert.True(double.IsFinite(peakM) && peakM > 0);
+            if (label == "rigid") Assert.Equal(PreparedFrame.NodalPeak(direct.U), peakM, 8);
+            _out.WriteLine($"MD connector {label} nodal {peakM*1000:F6} mm");
+        }
         Assert.Equal(staged.SelfWeight!.U, staged.CorotationalIncrement(staged.SelfWeight!).U);
         var key = build.Keys[worst.KeyIndex];
         var previous = build.Keys[worst.KeyIndex-1];
