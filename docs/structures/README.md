@@ -41,6 +41,9 @@ if (study.Best is { } winner)
 {
     var frame = StagedFrame.Prepare(winner.Model, stages).Stage(load.Stage);
     var solution = frame.Solve(load.Loads);
+    var peaks = frame.EvaluateMemberPeaks(solution, "AB");
+    Console.WriteLine($"Translation bound {peaks.TranslationM.UpperBound:G6} m");
+    Console.WriteLine($"Sample {peaks.TranslationM.SampleValue:G6} m at x/L = {peaks.TranslationM.Position:G6}");
     File.WriteAllText("cantilever.svg", FrameSvg.Render(solution, amplification: 100));
 }
 ```
@@ -60,6 +63,21 @@ Colour indicates the larger sampled endpoint translation on each plotted segment
 The legend gives percentages and the header gives physical millimetres.
 The SVG is an oblique projection and magnifies displacements only.
 It cannot establish clearances, display actual flange geometry or resolve geometry parallel to the viewing direction.
+
+## Member extrema
+
+Call `EvaluateMemberPeaks` on the frame that produced the solution.
+Translation and chord deviation are in metres. Rotation is in radians.
+Each field has its own governing location. `Position` is the fraction from
+member end A of the largest evaluated sample. Use `UpperBound` for limit checks.
+The difference from `SampleValue` measures the remaining magnitude interval.
+Flat fields can have many valid locations.
+
+The solver splits each element at point loads and bounds polynomial fields
+with Bernstein control points. Recursive subdivision stops within 10⁻¹² in
+the field's SI unit or at depth 20. The upper bound survives the depth cap.
+This bounds the interpolated model. It does not bound modelling error or
+the uncertainty in the peak location.
 
 ## Verification criteria
 
@@ -92,4 +110,72 @@ Sparse Cholesky stores the lower triangle in sorted columns and introduces fill 
 It uses the same relative pivot test as the dense solver.
 Buckling and second-order tangent calculations still allocate dense matrices.
 
-See [catalogue sources](catalogue.md), [validation](validation.md) and [remaining work](limitations.md).
+See [catalogue sources](catalogue.md), [validation](validation.md), [module dependencies](dependencies.md) and [remaining work](limitations.md).
+
+## Warren robot mass
+
+The opt-in bamboo check assumes 15 kg for the complete robot including grippers.
+This scenario is unmeasured. The six segments retain the uniform mass-per-length
+assumption. The cane is a separate payload. Override RobotMassKg and RobotComInBase
+when measured data is available. The 5 mm screening limit is unchanged.
+The historical viewer regression explicitly uses 1 kg. Its 2.35424 mm result
+does not apply to the 15 kg scenario. The separate 15 kg diagnostic follows
+the same motion past the first exceedance solely to quantify demand.
+
+## Warren placement report
+
+Enable structural search and retain peak fields only when rendering is needed.
+
+```csharp
+var search = new BambooBuildSearch.Options
+{
+    Stability = new BambooFrameStability.Settings { RobotMassKg = 1, RetainPeakFields = true }
+};
+var result = BambooBuildSearch.Run(cell, search);
+if (result.Complete && result.StructuralPeaks.Count > 0)
+    File.WriteAllText("warren-peaks.html", BambooPeakReport.Render(result.StructuralPeaks, 100));
+```
+
+Use a configured Warren cell and the Motus.Construction namespace.
+StructuralPeaks on the search result and AssemblyPlan describes the accepted
+trajectory only. A placement includes its preceding reposition, when present.
+Each row represents the maximum first-order translation bound over sampled
+states with an active structural solution. The report retains the earliest
+segment and fraction for ties. Rigid external supports transmit no robot load
+to the frame. A parked relay can change the active frame before final release.
+
+KeyIndex points to the segment end. SegmentFraction interpolates between the
+previous and current keys **linearly**. PlaybackFraction inverts the viewer's
+smoothstep interpolation on the final normalised timeline, including clamp
+pauses. It has no time unit. Use LoadState (0 empty, 1 held, 2 released)
+to distinguish the exact sampled side of a release. HoldingPayload is a convenience flag. The sample bound applies to
+the entire active frame, so the placement name need not identify the most
+displaced member.
+
+TranslationM and SelfWeightTranslationM are metres. The report converts to mm
+and amplifies only the displaced geometry. The two maxima may occur at different
+locations. Their difference does not measure local robot-induced deflection.
+The report shows first-order geometry even if a separate second-order drift
+check is enabled. These are sampled static states with ideal supports.
+
+The default omits retained fields to avoid keeping solver factors in memory.
+JSON always omits the solver object graph. The structural evidence workflow
+exports a self-contained HTML report and JSON metadata for the Warren test.
+The workflow also exports `warren-replay.json` (schema version 2 with retained fields). Open
+the Warren viewer's **Structural samples** panel and select this file. The
+import must match the layout and the complete nominal task/key/cycle/build
+identity; matching a timestamp alone is insufficient. Inspecting a peak
+seeks through the existing collision scan. If the sampled side of a load
+transition cannot be represented by ordinary playback, the viewer reports
+that limitation instead of displaying the wrong load state. Changing the
+motion invalidates the imported evidence. The viewer reports the sampled
+magnitude and load state. Version 1 remains readable for nominal inspection.
+Version 2 samples each active member at 33 evenly spaced stations in the
+Warren viewer coordinate system (Y up). Each point stores reference XYZ and
+displacement XYZ in metres. Cyan dashed lines show reference centrelines and
+amber lines show reference plus 1, 10 or 100 times displacement. Only 1×
+shows physical scale. Lines are drawn through occluding objects for visibility.
+The robot and collision scan stay nominal. Sampling can miss intermediate
+extrema. The importer limits this fixture to 32 curves and 100 m per component. Imported values are not authenticated or recalculated
+by the viewer; use only the evidence workflow's own artifacts. Default
+playback and the cached plan are unchanged.

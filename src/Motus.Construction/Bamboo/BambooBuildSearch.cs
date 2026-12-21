@@ -27,6 +27,7 @@ public static partial class BambooBuildSearch
         /// (anchor name or member id) L walked to, and the clamp parameter on it (null = none).</summary>
         public string? RepositionTo { get; init; }
         public double RepositionF { get; init; }
+        internal SamplePeak? Peak { get; init; }
     }
 
     public sealed record Result(List<BambooIcdMotion.TaskEdit> Tasks, List<Choice> Order, List<string> Log, bool Complete,
@@ -35,6 +36,8 @@ public static partial class BambooBuildSearch
         /// <summary>Exact accepted trajectory for a complete search with structural checks enabled.</summary>
         public BambooTrussMotion.TrussBuild? VerifiedBuild { get; init; }
         public OptimisationReport? Optimisation { get; init; }
+        /// <summary>First-order peak samples on the verified build only. Playback time is normalised.</summary>
+        public IReadOnlyList<StagePeak> StructuralPeaks { get; init; } = Array.Empty<StagePeak>();
         public int Attempts => Confirmed + Rejected;
         public string StopReason { get; init; } = "";
         /// <summary>Confirmations whose short RRT stage ran out (<see cref="Options.StagedRrtIters"/>): deferred, not rejected.</summary>
@@ -301,7 +304,8 @@ public static partial class BambooBuildSearch
             };
         }
         return new Result(tasks, r.Order, lines, r.Complete, r.Confirmed, r.Rejected, clock.Elapsed.TotalSeconds)
-        { StopReason = r.StopReason, Deferred = r.Deferred, VerifiedBuild = verified, Optimisation = report };
+        { StopReason = r.StopReason, Deferred = r.Deferred, VerifiedBuild = verified, Optimisation = report,
+            StructuralPeaks = verified is null ? Array.Empty<StagePeak>() : ResolvePeaks(r.Order, verified.Keys) };
     }
 
     static string StateOf(IReadOnlyList<Choice> order) => string.Join(",", order.Select(x => x.MemberId).Order(StringComparer.Ordinal));
@@ -379,11 +383,13 @@ public static partial class BambooBuildSearch
             if (shortStage && p.StagedMisses > miss0)
                 return new(Verdict.NotYet, null, $"the short RRT stage ({o.StagedRrtIters} iterations) ran out{(choice is null ? "" : " (a planner fallback passed)")}");
             var peaks = o.Optimisation is null ? null : new Peaks(stability!);
+            SamplePeak? peak = pending?.Peak;
             if (choice is not null && stability is not null
-                && RobotLoadFailure(graph, placed, mode == Mode.Reposition ? null : id, p, firstKey, stability, peaks) is { } why)
+                && RobotLoadFailure(graph, placed, mode == Mode.Reposition ? null : id, p, firstKey, stability, peaks, ref peak) is { } why)
             { log($"  {id} {mode}: rejected by the stability check — {why}"); choice = null; }
             LastPeaks = peaks?.Value ?? default;
             if (choice is null) return new(Verdict.No, null, "");
+            if (peak is not null) choice = choice with { Peak = peak };
             if (mode == Mode.Reposition) return new(Verdict.Yes, choice with { RepositionTo = id, RepositionF = f }, choice.Note, Places: false);
             if (pending is { RepositionTo: { } to }) choice = choice with { RepositionTo = to, RepositionF = pending.RepositionF, Note = $"reposition → {to}; {choice.Note}" };
             return new(Verdict.Yes, choice, choice.Note);

@@ -8,6 +8,56 @@ namespace Motus.Construction;
 
 public static partial class BambooBuildSearch
 {
+    /// <summary>Largest first-order translation bound among sampled states of one accepted move.
+    /// KeyIndex identifies the segment end. SegmentFraction is the linear structural interpolation.
+    /// PlaybackFraction inverts smoothstep on the same [0,1] scale as MotionKey.T.
+    /// At a transition the same time can include both payload states.</summary>
+    public sealed record StagePeak(string Placement, int KeyIndex, string Label, double SegmentFraction,
+        double PlaybackFraction, string Clamp, bool HoldingPayload, bool RobotOnFrame, double TranslationM)
+    {
+        /// <summary>Exact motion load state: 0 empty, 1 held, 2 released. HoldingPayload remains a convenience flag.</summary>
+        public int LoadState { get; init; } = HoldingPayload ? 1 : 0;
+
+        /// <summary>Assumed all-up robot mass, excluding the carried cane. Absent in older evidence.</summary>
+        public double? RobotMassKg { get; init; }
+
+        /// <summary>Maximum translation on the same active stage with self-weight alone.</summary>
+        public double SelfWeightTranslationM { get; init; }
+
+        /// <summary>Available when RetainPeakFields is enabled. Omit the solver object graph from JSON.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public FrameSolution? Solution { get; init; }
+    }
+
+    internal sealed record SamplePeak(int Index, double U, string Clamp, int Hold, bool Mounted, double TranslationM,
+        double SelfWeightTranslationM, double RobotMassKg, FrameSolution? Solution);
+
+    static StagePeak[] ResolvePeaks(IReadOnlyList<Choice> order, IReadOnlyList<Key> keys)
+    {
+        var result = new List<StagePeak>();
+        foreach (var choice in order)
+        {
+            if (choice.Peak is not { } peak) continue;
+            var end = keys[peak.Index];
+            var start = keys[Math.Max(0, peak.Index - 1)];
+            result.Add(new StagePeak(choice.MemberId, peak.Index, end.Label, peak.U,
+                BambooPeakReplay.PlaybackFraction(start, end, peak.U), peak.Clamp, peak.Hold == 1, peak.Mounted, peak.TranslationM)
+            { RobotMassKg = peak.RobotMassKg, LoadState = peak.Hold, SelfWeightTranslationM = peak.SelfWeightTranslationM, Solution = peak.Solution });
+        }
+        return result.ToArray();
+    }
+
+    static void RecordSample(ref SamplePeak? peak, FrameSolution? solution, int index, double u, string clamp,
+        int hold, bool mounted, BambooFrameStability.Settings settings)
+    {
+        if (solution is null) return;
+        var value = solution.MaxTranslationM;
+        if (peak is not null && (value < peak.TranslationM ||
+            (value == peak.TranslationM && (index > peak.Index || (index == peak.Index && u >= peak.U))))) return;
+        peak = new SamplePeak(index, u, clamp, hold, mounted, value,
+            solution.Frame.SelfWeight!.MaxTranslationM, settings.RobotMassKg, settings.RetainPeakFields ? solution : null);
+    }
+
     // One temporary branch per relay. Removing it restores the prior elastic state.
     internal static PreparedFrame ParkedFrame(BambooStructureGraph graph, List<string> placed,
         BambooTrussLayout.MemberDef relay, BambooFrameStability.Settings settings)
@@ -19,8 +69,9 @@ public static partial class BambooBuildSearch
             new BambooStructureGraph.Node(tip, end.X, end.Y, end.Z, false, null)), graph.Edges.Append(edge));
         var active = placed.Append(relay.Id).ToArray();
         var model = BambooFrameStability.Model(augmented, active.Select(augmented.EdgeOf).ToArray(), settings);
-        var staged = StagedFrame.Prepare(model, active.Select(name => new AssemblyStage(name, new[] { name })).ToArray());
-        return staged.Status == FrameStatus.Success ? staged.Stage(placed.Count) : PreparedFrame.Prepare(model);
+        var (stages, _, afterIndex) = BambooFrameStability.BuildStages(placed, relay.Id, settings);
+        var staged = StagedFrame.Prepare(model, stages);
+        return staged.Status == FrameStatus.Success ? staged.Stage(afterIndex) : PreparedFrame.Prepare(model);
     }
 
     internal static GripLoad ClampWrench(string on, double[] pose, IReadOnlyList<LinkMass> masses)
@@ -51,16 +102,16 @@ public static partial class BambooBuildSearch
     }
 
     static string? RobotLoadFailure(BambooStructureGraph graph, List<string> placed, string? id, BambooTrussPlanner p,
-        int firstKey, BambooFrameStability.Settings s, Peaks? peaks)
+        int firstKey, BambooFrameStability.Settings s, Peaks? peaks, ref SamplePeak? peak)
     {
         var payload = id is null ? 0 : s.MassPerMetre * BambooTrussLayout.LengthOf(id);
         var installed = id is null ? placed : placed.Append(id).ToList();
         var model = BambooFrameStability.Model(graph, installed.Select(graph.EdgeOf).ToArray(), s);
-        var stages = installed.Select(name => new AssemblyStage(name, new[] { name })).ToArray();
+        var (stages, beforeIndex, afterIndex) = BambooFrameStability.BuildStages(placed, id, s);
         var staged = stages.Length == 0 ? null : StagedFrame.Prepare(model, stages);
         if (staged is not null && staged.Status != FrameStatus.Success) return staged.Note;
-        var after = staged?.Stage(installed.Count - 1);
-        var before = placed.Count == 0 ? null : id is null ? after : staged!.Stage(placed.Count - 1);
+        var after = staged is null ? null : staged.Stage(afterIndex);
+        var before = beforeIndex < 0 ? null : id is null ? after : staged!.Stage(beforeIndex);
         var limits = new CouplingOptions { SpanDivisor = s.SpanDivisor, MaxStressPa = s.MaxStressPa, MaxTranslationM = s.MaxDeflectionM,
             MinBucklingFactor = s.MinBucklingFactor, MaxShearPa = s.MaxShearPa, CheckSecondOrderDrift = s.CheckSecondOrderDrift };
         var body = new TreeForwardKinematics(new KinematicTree("body", new[] { new KinematicLink("body") },
@@ -123,7 +174,11 @@ public static partial class BambooBuildSearch
                 var fit = id is not null && key.ReleasedMember == id && source && u == 1 && s.FitToleranceM.HasValue;
                 if (mount is null && (graph.Edges.Any(e => e.Id == on) || BambooTrussLayout.IsRelay(on)))
                     return $"clamp on inactive member {on}";
-                if (mount is null && s.ClampCapacity is null && !s.CheckDeformedCollisions && !fit) continue;
+                if (mount is null && s.ClampCapacity is null && !s.CheckDeformedCollisions && !fit)
+                {
+                    RecordSample(ref peak, frame?.SelfWeight, i, u, on, hold, false, s);
+                    continue;
+                }
                 var q = previous.Q.Select((v, j) => v + (key.Q[j] - v) * u).ToArray();
                 var sample = new Key { Q = q, Base = key.Base, BaseWorld = key.BaseWorld,
                     BaseOn = key.BaseOn, Hold = hold, GR = previous.GR + u * (key.GR - previous.GR),
@@ -147,6 +202,7 @@ public static partial class BambooBuildSearch
                     pose = result.RobotBase!;
                     solution = result.Solution!;
                 }
+                RecordSample(ref peak, solution, i, u, on, hold, mount is not null, s);
                 s.ClampCapacity?.Check(0, ClampWrench(on, pose, masses), diagnostics);
                 if (diagnostics.Count > 0) return $"{key.Label}: {string.Join("; ", diagnostics)}";
                 if (fit && solution is not null)

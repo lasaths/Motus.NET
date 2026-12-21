@@ -65,6 +65,7 @@ public sealed record AssemblyPlan(
     bool CollisionFree,
     string Verdict)
 {
+    public IReadOnlyList<BambooBuildSearch.StagePeak> StructuralPeaks { get; init; } = Array.Empty<BambooBuildSearch.StagePeak>();
     public BambooBuildSearch.OptimisationReport? Optimisation { get; init; }
 }
 
@@ -131,6 +132,7 @@ public static class AssemblyPlanner
                 if (request.Search?.Optimisation is not null && (request.Tasks is not null || cell is null))
                     throw new ArgumentException("Optimisation requires a robot cell and an unspecified task order.", nameof(request));
                 BambooBuildSearch.OptimisationReport? optimisation = null;
+                IReadOnlyList<BambooBuildSearch.StagePeak> peaks = Array.Empty<BambooBuildSearch.StagePeak>();
                 var tasks = request.Tasks;
                 BambooTrussMotion.TrussBuild? verified = null;
                 var searchError = "";
@@ -141,6 +143,7 @@ public static class AssemblyPlanner
                     {
                         tasks = r.Tasks;
                         verified = r.VerifiedBuild;
+                        peaks = r.StructuralPeaks;
                         optimisation = r.Optimisation;
                         if (request.Search.Stability is not null && verified is null)
                             searchError = "structural search returned no verified trajectory";
@@ -166,7 +169,7 @@ public static class AssemblyPlanner
                         : scan.TrackMiss is { } m ? "tracking miss: " + m
                         : "collision-free";
                 }
-                return new AssemblyPlan(build, BambooTaskModel.ToCore(build.Tasks), build.Keys, members, clean, verdict) { Optimisation = optimisation };
+                return new AssemblyPlan(build, BambooTaskModel.ToCore(build.Tasks), build.Keys, members, clean, verdict) { Optimisation = optimisation, StructuralPeaks = peaks };
             }
             finally
             {

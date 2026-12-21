@@ -592,8 +592,12 @@
     window.addEventListener('resize', resize);
     resize();
 
-    function loop() {
+    var lastDraw = -Infinity;
+    function loop(now) {
       requestAnimationFrame(loop);
+      // The robot is stationary while a requested structural sample awaits the scan.
+      if (view.dataset.seeking === 'true' && now - lastDraw < 200) return;
+      lastDraw = now;
       renderer.render(scene, camera);
     }
     requestAnimationFrame(loop);
@@ -606,9 +610,41 @@
    * hitParts are Motus contact body names (URDF collision names, 'pole', 'strut', 'ground', mount parts).
    */
   var hubMeshes = {};
+  var structuralOverlay;
+  function showStructuralField(field) {
+    if (structuralOverlay) {
+      scene.remove(structuralOverlay);
+      structuralOverlay.children.forEach(function (line) {
+        line.geometry.dispose();
+        line.material.dispose();
+      });
+      structuralOverlay = null;
+    }
+    if (!field) return;
+    structuralOverlay = new THREE.Group();
+    structuralOverlay.name = 'Warren sampled displacement';
+    field.curves.forEach(function (curve) {
+      [0, field.scale].forEach(function (scale) {
+        var points = curve.Points.map(function (p) {
+          return new THREE.Vector3(p[0] + scale*p[3], p[1] + scale*p[4], p[2] + scale*p[5]);
+        });
+        var material = scale
+          ? new THREE.LineBasicMaterial({color: 0xffb338, depthTest: false, depthWrite: false})
+          : new THREE.LineDashedMaterial({color: 0x27dbff, dashSize: .009, gapSize: .005, depthTest: false, depthWrite: false});
+        var line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), material);
+        line.name = curve.Member;
+        line.renderOrder = scale ? 1002 : 1001;
+        line.computeLineDistances();
+        structuralOverlay.add(line);
+      });
+    });
+    scene.add(structuralOverlay);
+  }
+
   window.setBambooPose = function (payloadJson) {
     if (!ready) return;
     var p = typeof payloadJson === 'string' ? JSON.parse(payloadJson) : payloadJson;
+    showStructuralField(p.structural);
     if (p.hubs) Object.keys(hubMeshes).forEach(function (k) {
       var h = hubMeshes[k];
       h.mesh.visible = h.fixed || p.hubs.indexOf(k) >= 0;
