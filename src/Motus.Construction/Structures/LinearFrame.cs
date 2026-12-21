@@ -711,7 +711,7 @@ public sealed partial class PreparedFrame
         return ue;
     }
 
-    FrameSolution SolveCore(IReadOnlyList<MemberWrench> loads, Func<int, bool> selfWeightOf)
+    FrameSolution SolveCore(IReadOnlyList<MemberWrench> loads, Func<int, bool> selfWeightOf, double[]? preload = null)
     {
         ArgumentNullException.ThrowIfNull(loads);
         if (factor is null) throw new InvalidOperationException(Note);
@@ -751,6 +751,8 @@ public sealed partial class PreparedFrame
             fc[ei] = CondenseLoad(elements[ei], l);
             Scatter(f, elements[ei].A, elements[ei].B, FrameKernel.MultiplyTransposeVec(elements[ei].T, fc[ei]!));
         }
+        if (preload is not null)
+            for (var d = 0; d < n6; d++) f[d] += preload[d];
         var ff = new double[freeCount];
         for (var d = 0; d < n6; d++) if (map[d] >= 0) ff[map[d]] = f[d];
         var uf = factor.Solve(ff);
@@ -779,7 +781,7 @@ public sealed partial class PreparedFrame
         for (var d = 0; d < n6; d++)
         {
             if (map[d] < 0) continue;
-            var rd = r[d] + springs[d] * u[d];
+            var rd = r[d] + springs[d] * u[d] - (preload?[d] ?? 0);
             res += rd * rd; fn += f[d] * f[d];
         }
         var reactions = new Dictionary<string, double[]>(StringComparer.Ordinal);
