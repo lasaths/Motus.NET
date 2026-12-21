@@ -99,3 +99,10 @@ jobs:
           path: evidence
       - name: Check solved overlay in Chrome
         run: |
+          python3 -m pip install playwright==1.51.0
+          dotnet build src/Motus.Viewer/Motus.Viewer.csproj -c Release
+          dotnet run --project src/Motus.Viewer/Motus.Viewer.csproj -c Release --no-build --no-launch-profile -- --urls http://127.0.0.1:5088 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --retry 30 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:5088/ -o /dev/null
+          python3 tools/structures/check_warren_viewer.py evidence/warren-replay.json

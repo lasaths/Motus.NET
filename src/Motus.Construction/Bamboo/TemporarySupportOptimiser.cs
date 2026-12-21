@@ -17,6 +17,17 @@ namespace Motus.Construction;
 /// ON the structure in global +X, +Y, +Z (viewer coordinates, Y-up, gravity along -Y). Therefore Fy &gt; 0 is an upward
 /// compressive prop reaction and Fy &lt; 0 is a downward tensile/uplift reaction where a compression-only prop lifts off.
 /// </para>
+/// <para>
+/// Engineering limits (stress, shear, buckling, span divisor) are evaluated on the bilateral coupled pass only.
+/// Compression-only models re-solve each sample with <c>SolveUnilateralCached</c> on the same stage frame and loads
+/// (a reconstructed active-set solve, not an incremental history); they report displacement, reactions and lift-off
+/// but do not re-check engineering limits after lift-off.
+/// </para>
+/// <para>
+/// Screening only, not a physical brace design. Not checked: brace geometry and collision clearance, attachment and
+/// foundation capacity, measured joint stiffness and slip, nonlinear (corotational) response under bracing, and
+/// behaviour between sampled motion states.
+/// </para>
 /// </summary>
 public static class TemporarySupportOptimiser
 {
