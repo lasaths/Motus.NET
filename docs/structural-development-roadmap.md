@@ -2,12 +2,14 @@
 
 **Objective.** Given a target assembly, robot, tools, stock and engineering limits, find a sequence and motion that satisfy every required check through construction, including temporary states. If the search cannot demonstrate feasibility, report the governing failure or uncertainty and the search limits.
 
-**Status.** Planning proposal for the experimental track. Baseline reviewed at [4a213ab](https://github.com/lasaths/Motus.NET/commit/4a213ab37d63da6bf1b7e6c8beb4fee12d273d60). S10–S27 continue the [nine coverage areas](structures/limitations.md). They are work identifiers, independent of [product milestones](roadmap.md) and release versions. All remain open until evidence is recorded. No controller integration or hardware authorisation is in scope.
+**Handoff, 21 December 2026.** Read the [current TODOs, reproduction steps and results](structural-todos.md) first. Continue temporary brace optimisation from [#119](https://github.com/lasaths/Motus.NET/pull/119). The implementation and this roadmap are on separate branches. Checkboxes track integration and review. Branch evidence is listed below.
+
+**Status.** Experimental track. Baseline reviewed at [4a213ab](https://github.com/lasaths/Motus.NET/commit/4a213ab37d63da6bf1b7e6c8beb4fee12d273d60). S10–S27 continue the [nine coverage areas](structures/limitations.md). They are work identifiers, independent of [product milestones](roadmap.md) and release versions. Individual slices can have evidence while their wider package remains open. No controller integration or hardware authorisation is in scope.
 
 ## Start here on every task
 
 1. Read [AGENTS.md](../AGENTS.md), [analysis and assumptions](structural-analysis.md), [engineering API](structures/README.md), [validation](structures/validation.md) and [limitations](structures/limitations.md). Check current master, open PRs and fixtures before assigning new work. A branch, demo or proposed interface is not a shipped feature.
-2. Select one unchecked deliverable below with satisfied prerequisites. Start with **S10.1** unless evidence already exists. State the affected physical assumptions, units, failure mode and expected observation in the PR.
+2. Select one unchecked deliverable below with satisfied prerequisites. Use the current TODOs to avoid repeating completed branch work. State the affected physical assumptions, units, failure mode and expected observation in the PR.
 3. Add a failing case or independent reference first. Keep construction behaviour opt-in and preserve public APIs and default replay. Do not regenerate golden outputs merely to resolve a disagreement.
 4. Record the command, platform, input revision, tolerance rationale, observed error, limitations and PR link in the evidence table. Update the coverage and validation docs with changed behaviour. Only mark an item complete after review and merge.
 
@@ -147,13 +149,19 @@ See the [planar generator](../scripts/structures/reference_beam.py) and [PyNite 
 | S10.2 | [PR #97](https://github.com/lasaths/Motus.NET/pull/97) · [Ubuntu at 25ab9fc](https://github.com/lasaths/Motus.NET/actions/runs/50610357780/job/156165102352) | Analytical peak 0.80190227 mm at x/L = 0.449243. Bound error ≤ 3.62 × 10⁻¹³ m and sampled location error ≤ 1.07 × 10⁻⁵ of span, below 2 × 10⁻¹¹ m and 10⁻⁴ respectively. No general location tolerance is implied. |
 | S13.1 and S16.1 | [PR #98](https://github.com/lasaths/Motus.NET/pull/98) · [Ubuntu at a5d8e9a](https://github.com/lasaths/Motus.NET/actions/runs/50610535940/job/156165681119) | Prescribed load split in five states including both endpoints. Residuals below 10⁻⁶ N and 10⁻⁶ N·m per component. Contact-driven load sharing remains open. |
 | S17.1 and S17.2 | [PR #99](https://github.com/lasaths/Motus.NET/pull/99) · [Ubuntu at dbc5977](https://github.com/lasaths/Motus.NET/actions/runs/50610608861/job/156165919936) | Nominal 15 mm. Loaded 3 mm at 0.6 s against 5 mm. Retraction and replay pass including 100× graphics. Both budget and candidate exhaustion tested. Sampled XY fixture only. |
-| S19.1 and S25.1 | [PR #101](https://github.com/lasaths/Motus.NET/pull/101) · [Ubuntu at 52694c2](https://github.com/lasaths/Motus.NET/actions/runs/50611892283/job/156169887762) | 78 tests passed. Seven placement fields and unchanged shipped task order. The standalone HTML report and JSON use the same solved samples. See S25.2 for the nominal viewer binding; displaced 3D geometry remains open. |
+| S19.1 and S25.1 | [PR #101](https://github.com/lasaths/Motus.NET/pull/101) · [Ubuntu at 52694c2](https://github.com/lasaths/Motus.NET/actions/runs/50611892283/job/156169887762) | 78 tests passed. Seven placement fields and unchanged shipped task order. The standalone HTML report and JSON use the same solved samples. See S25.2 for the nominal viewer binding; see #111–112 for the solved overlay. |
 | S20.1 | [PR #102](https://github.com/lasaths/Motus.NET/pull/102) · [Ubuntu at 8b5c7cc](https://github.com/lasaths/Motus.NET/actions/runs/50643910397) | 37 focused tests plus the steel and original block cycles. 383 steel plan points, 536 exported samples, 281 moving grip checks and 60 jaw-opening checks. The wider grasp fails the opening screen. Additional [seating evidence at 9e506c1](https://github.com/lasaths/Motus.NET/actions/runs/50644257939/job/156271160760): five tests passed; worst seated corner error 1.45 × 10⁻¹⁰ m over the sampled cycle. Conservative envelope check; full contact physics remains open. |
-| S25.2 | [PR #110](https://github.com/lasaths/Motus.NET/pull/110) · [Ubuntu at 5fa30cc](https://github.com/lasaths/Motus.NET/actions/runs/50648367563) | Replay uses inverse smoothstep and the exact 0/1/2 load state. Seven previously logged peaks match the embedded plan's key, clamp and held flag; maximum independently recalculated joint interpolation error 9.19 × 10⁻¹⁴ degrees. 86/86 focused .NET tests passed at 5fa30cc, including a match against the shipped motion. The viewer compile error was corrected and its [build passed at f18d70e](https://github.com/lasaths/Motus.NET/actions/runs/50649000831/job/156286023391). The final artifact rerun remains pending. Draft, browser review and integration pending. The 3D viewer inspects the matching nominal posture; the displaced field remains in the HTML report. |
+| S25.2 | [PR #110](https://github.com/lasaths/Motus.NET/pull/110) · [Ubuntu at 5fa30cc](https://github.com/lasaths/Motus.NET/actions/runs/50648367563) | Replay uses inverse smoothstep and the exact 0/1/2 load state. Seven previously logged peaks match the embedded plan's key, clamp and held flag; maximum independently recalculated joint interpolation error 9.19 × 10⁻¹⁴ degrees. 86/86 focused .NET tests passed at 5fa30cc, including a match against the shipped motion. The viewer compile error was corrected and its [build passed at f18d70e](https://github.com/lasaths/Motus.NET/actions/runs/50649000831/job/156286023391). Follow-up viewer evidence is recorded below. |
+| S25.3–4 | [#111](https://github.com/lasaths/Motus.NET/pull/111) and [#112](https://github.com/lasaths/Motus.NET/pull/112) | Solved centrelines and Chrome seek check for historical playback. Keep display amplification separate from analysis. |
+| S11 catalogue | [#104](https://github.com/lasaths/Motus.NET/pull/104), [#108](https://github.com/lasaths/Motus.NET/pull/108), [#109](https://github.com/lasaths/Motus.NET/pull/109) merged to master | HE 100 A/B, IPE 120, HE 120 A/B and IPN 120/140/160. Wider catalogue and design checks remain open. |
+| Robot mass | [#113](https://github.com/lasaths/Motus.NET/pull/113) | Assumed 15 kg excluding the cane. Keep historical 1 kg replay tests explicit. |
+| S14.1–3 | [#114](https://github.com/lasaths/Motus.NET/pull/114), [#115](https://github.com/lasaths/Motus.NET/pull/115), [#116](https://github.com/lasaths/Motus.NET/pull/116) | At MD key 85, fixed-wrench C# peak 35.039 mm and moving gravity 34.453 mm. Single posture with linear installation history. Full nonlinear path remains open. |
+| S13 connectors | [#117](https://github.com/lasaths/Motus.NET/pull/117) | Unstaged linear sensitivity from 34.586 to 35.541 mm with illustrative bending and slip springs. Calibration remains open. |
+| S13 supports | [#118](https://github.com/lasaths/Motus.NET/pull/118) and [#119](https://github.com/lasaths/Motus.NET/pull/119) | Prop installation, forced fit, tightening, release and staged force retention. [Sampled Warren comparison](structural-todos.md) with three braces. Minimum count, stiffness, reactions and earlier release remain open. |
 
 ### Review order
 
-Review #96 before #97. The Warren branch proceeds through #98, #99, #101 and #110.
+Review #96 before #97. The Warren branch proceeds through #98, #99, #101, then #110 through #119 in sequence.
 The steel branch #102 starts from #97. Preserve both sets of workflow filters
 when combining the branches. Verify the target branch and full platform CI
 after each integration. The focused runs exercise overlapping subsets.
@@ -170,7 +178,7 @@ metres. The rendered labels show mm. The dashed line marks undeformed geometry.
 Display amplification is 100×. PlaybackFraction uses the final normalised
 timeline, including pauses. It has no time unit.
 
-The governing sample is the MD carry at key 90, segment fraction 0.36981132,
+For the historical **1 kg** replay the governing sample is the MD carry at key 90, segment fraction 0.36981132,
 playback 0.656046662 in the original #101 artifact. #110 corrects the
 smoothstep timeline mapping to approximately 0.656649625 without changing the
 linear structural segment fraction or displacement. AM supports the robot. The active frame under self-weight
@@ -227,6 +235,8 @@ ownership rule. They are not contact-solver predictions.
 
 ### Next experiments
 
+Prioritise [Warren support optimisation](structural-todos.md) on #119. The following independent tasks remain open.
+
 1. Review the #102 sampled seating and orientation tests, including the rotated
    counterexample with unchanged centre. The conservative station envelope
    check rejects unresolved contacts outside the declared intervals; exact
@@ -236,9 +246,6 @@ ownership rule. They are not contact-solver predictions.
    effects before drawing conclusions about physical handling.
 3. Exercise an alternative approach for the wider roll only with suitable grip
    geometry. Carry all section and pose changes through collision and load checks.
-4. Review #110's nominal Warren viewer binding and verify the import/seek in the
-   browser. Extend it to physical displaced 3D geometry only with the same
-   sample identity, keeping visual amplification separate and default playback
-   unchanged.
+4. For the historical viewer, preserve the #111–112 browser checks when extending the overlay to a new load case.
 
 **Release policy.** Report progress by demonstrated capability. The original proposed 2.1–3.0 labels overlap existing product work and are not reserved. Assign release numbers through the main roadmap only after evidence review. A passing simulation does not establish regulatory compliance, physical safety or permission to operate hardware.

@@ -203,7 +203,7 @@ Opt-in steps on the bamboo build search; the defaults keep the shipped Warren pl
 
 - [x] Experimental structural baseline on master. See [analysis and assumptions](structural-analysis.md) and [implementation coverage](structures/limitations.md) for staging, grip sharing, sparse static analysis, stability checks, section studies and reference cases.
 - [ ] [Separate structural analysis and assembly planning](structural-development-roadmap.md#architecture-and-migration) under the target names `Motus.Structures` and `Motus.Assembly`. Keep `Motus.Construction` compatible while establishing the boundaries and testing whether independent packages are warranted.
-- [ ] [Structural development roadmap](structural-development-roadmap.md) — reproduce the reference evidence, couple physical deformation to motion and clearance, then validate the assembly sequence. Start with S10.1. Rigid segment certification does not extend automatically to deforming geometry.
+- [ ] [Structural development roadmap](structural-development-roadmap.md) — reproduce the reference evidence, couple physical deformation to motion and clearance, then validate the assembly sequence. Follow the [structural TODOs](structural-todos.md) for the current Warren support optimisation work on #119. Rigid segment certification does not extend automatically to deforming geometry.
 
 ### Next steps
 
