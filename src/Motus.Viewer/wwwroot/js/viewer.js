@@ -594,20 +594,41 @@
     view.addEventListener('keydown', function (e) {
       if (e.key === 'Home') { e.preventDefault(); resetView(); }
     });
-    new ResizeObserver(resize).observe(view);
+    const observer = new ResizeObserver(resize);
+    observer.observe(view);
     window.addEventListener('resize', resize);
     resize();
 
+    let animation;
     var lastDraw = -Infinity;
     function loop(now) {
-      requestAnimationFrame(loop);
+      animation = requestAnimationFrame(loop);
       // The robot is stationary while a requested structural sample awaits the scan.
       if (view.dataset.seeking === 'true' && now - lastDraw < 200) return;
       lastDraw = now;
       renderer.render(scene, camera);
     }
-    requestAnimationFrame(loop);
+    animation = requestAnimationFrame(loop);
     ready = true;
+    window.disposeBamboo = function () {
+      if (!ready) return;
+      ready = false;
+      cancelAnimationFrame(animation);
+      observer.disconnect();
+      window.removeEventListener('resize', resize);
+      scene.traverse(o => {
+        o.geometry?.dispose();
+        for (const mat of [o.material].flat()) {
+          mat?.map?.dispose();
+          mat?.dispose();
+        }
+      });
+      renderer.dispose();
+      renderer.domElement.remove();
+      axisGroups = []; anchorMarkers = []; strutPool = [];
+      colliderByName = {}; hubMeshes = {};
+      scene = camera = renderer = view = null;
+    };
   };
 
   /**
@@ -952,7 +973,7 @@
     } else {
       setStrutPose(p.strut);
       for (var j = 1; j < strutPool.length; j++) strutPool[j].visible = false;
-      if (strutPool[0]) strutPool[0].visible = true;
+      if (strutPool[0]) strutPool[0].visible = !!p.strut;
     }
     if (typeof p.axesVisible === 'boolean') {
       frameRoot.visible = p.axesVisible;

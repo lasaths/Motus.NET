@@ -2,6 +2,8 @@
 from pathlib import Path
 import argparse
 import json
+import os
+import shutil
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -12,15 +14,22 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "src/Motus.Viewer/wwwroot/ur10e-data"
-REV = "dead2f1f6f308827c8972c318046f0d6db15f8a4"
-BASE = f"https://raw.githubusercontent.com/lasaths/Motus.Grasshopper/{REV}/resources/robots/ur10e_robotiq"
+BUNDLE = ROOT / "resources/robots/ur10e_robotiq"
+UR = "https://raw.githubusercontent.com/UniversalRobots/Universal_Robots_ROS2_Description/d2d53bb3dd80ff343852c01464474fd2aee18453"
+ROBOTIQ = "https://raw.githubusercontent.com/PickNikRobotics/ros2_robotiq_gripper/5cede13bf15d66c016931e9b1da559599c982f9e"
 
 
 def fetch(folder, name):
+    if name.startswith("meshes/ur10e/"):
+        url = f"{UR}/{name}"
+    elif name.startswith("meshes/robotiq_2f85/visual/"):
+        url = f"{ROBOTIQ}/robotiq_description/meshes/visual/2f_85/{Path(name).name}"
+    else:
+        raise ValueError(f"Unknown CAD source {name}")
     path = folder / name
     path.parent.mkdir(parents=True, exist_ok=True)
     print(name, flush=True)
-    subprocess.run(["curl", "--max-time", "35", "-fsSL", "--retry", "3", f"{BASE}/{name}", "-o", path], check=True)
+    subprocess.run(["curl", "--max-time", "35", "-fsSL", "--retry", "3", url, "-o", path], check=True)
     return path
 
 
@@ -87,9 +96,14 @@ with tempfile.TemporaryDirectory() as tmp:
     if args.steel_reference:
         OUT = folder / "steel"
     OUT.mkdir(parents=True, exist_ok=True)
-    urdf = fetch(folder, "ur10e_robotiq.urdf")
-    with ThreadPoolExecutor(6) as pool:
-        list(pool.map(lambda mesh: fetch(folder, mesh.attrib["filename"]), ET.parse(urdf).iter("mesh")))
+    if source := os.environ.get("MOTUS_UR10E_BUNDLE"):
+        folder = Path(source).resolve()
+        urdf = folder / "ur10e_robotiq.urdf"
+    else:
+        urdf = folder / "ur10e_robotiq.urdf"
+        shutil.copyfile(BUNDLE / urdf.name, urdf)
+        with ThreadPoolExecutor(6) as pool:
+            list(pool.map(lambda mesh: fetch(folder, mesh.attrib["filename"]), ET.parse(urdf).iter("mesh")))
     inset = bake(folder, urdf)
     subprocess.run(["dotnet", "run", "--project", ROOT / "tools/ViewerPlan",
                     "-c", "Release", "--", urdf, OUT / "cycle.json", str(inset),

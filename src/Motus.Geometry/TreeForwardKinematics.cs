@@ -32,6 +32,21 @@ public sealed class TreeForwardKinematics
     public int DriverCount => _tree.DriverCount;
     public int LinkCount => _tree.Links.Count;
 
+    /// <summary>Bind named host axes once. Each result indexes a host value in tree driver order.</summary>
+    public int[] BindDrivers(IReadOnlyList<string> names)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        var slots = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < names.Count; i++)
+            if (string.IsNullOrWhiteSpace(names[i]) || !slots.TryAdd(names[i], i))
+                throw new ArgumentException($"Missing or duplicate joint name at index {i}", nameof(names));
+        return _tree.DriverJointIndices.Select(i => {
+            var name = _tree.Joints[i].Name;
+            return slots.TryGetValue(name, out int slot) ? slot :
+                throw new ArgumentException($"Missing driver '{name}'", nameof(names));
+        }).ToArray();
+    }
+
     /// <summary>
     /// Writes world transforms for every link into <paramref name="mats"/> (caller-owned).
     /// Requires <c>mats.Length &gt;= Links.Count</c> and each <c>mats[i].Length &gt;= 16</c>.

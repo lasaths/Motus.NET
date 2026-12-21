@@ -110,6 +110,13 @@ with sync_playwright() as pw:
             phase = page.locator("#ur-phase")
             gap = page.locator(".kpi .display")
             assert page.locator("#viewport").get_attribute("data-cad-links") == "17"
+            cycle = page.request.get(f"{base}/{route}-data/cycle.json").json()
+            frames = cycle["Frames"]
+            assert all(len(f["Block"]) == 16 and len(f["Links"]) == len(cycle["Names"]) for f in frames)
+            assert all(f["Held"] == (cycle["Grasp"] <= f["Time"] < cycle["Place"]) for f in frames)
+            assert all(a["Time"] <= b["Time"] for a, b in zip(frames, frames[1:]))
+            assert abs(frames[0]["Block"][7] + .38) < 1e-6
+            assert abs(frames[-1]["Block"][7] - .38) < 1e-6
             assert gap.inner_text().strip().startswith("83")
             page.get_by_role("button", name="Grasp", exact=True).click()
             assert gap.inner_text().strip().startswith("60")
@@ -206,6 +213,16 @@ with sync_playwright() as pw:
             assert page.locator(".demo-links a").count() == 2
             toggle.click()
             first_field.wait_for(state="hidden")
+        if route in ("bamboo", "bamboo-truss"):
+            toggle.click()
+            field = page.locator("#tasks .task").first.locator("input").nth(1 if route == "bamboo-truss" else 0)
+            old = field.input_value()
+            field.fill("missing-member")
+            page.locator('[data-motus="invalid"]').first.wait_for()
+            assert play.is_disabled(), "A rejected edit must invalidate playback"
+            field.fill(old)
+            page.wait_for_function("!document.querySelector('.playback').disabled")
+            assert not page.locator('[data-motus="invalid"]').count()
         print(f"{route}: rendered, zoomed, reset and resized")
         page.close()
     for width, height in [(1440, 900), (320, 568)]:
