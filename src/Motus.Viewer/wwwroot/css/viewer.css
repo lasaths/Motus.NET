@@ -375,3 +375,69 @@ input[type="range"]:disabled { opacity: var(--andura-opacity-dim); }
 .demo-links { display: flex; flex-direction: column; border-top: 1px solid var(--andura-color-line); }
 .demo-links a { display: flex; align-items: center; min-height: var(--tgt); text-decoration: none; }
 .demo-links a:hover { text-decoration: underline; }
+
+/* ---- S25 temporary-support overlay (ANDURA v2.3 × Studio dark) ---- */
+.disp-pill, .support-pill {
+  position: absolute; top: var(--andura-space-8); z-index: 3; pointer-events: none;
+  display: inline-flex; align-items: center; gap: var(--andura-space-8);
+  padding: var(--andura-space-4) var(--andura-space-12, 12px);
+  background: rgba(9, 10, 12, 0.90); border: 1px solid var(--andura-color-line);
+  font-family: var(--andura-font-mono); font-size: calc(var(--label) * var(--s));
+  font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase;
+  font-variant-numeric: tabular-nums slashed-zero; color: var(--andura-color-muted);
+}
+.vp-top-left {
+  position: absolute; top: var(--andura-space-8); inset-inline-start: var(--m); z-index: 3;
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--andura-space-8);
+  max-width: calc(100% - var(--m) - var(--m)); pointer-events: none;
+}
+.vp-top-left > .grip-states, .vp-top-left > .disp-pill { position: static; max-width: 100%; }
+.disp-pill { inset-inline-start: var(--m); color: var(--andura-color-text); }
+.support-pill { inset-inline-end: var(--m); }
+.support-pill.caution { border-color: var(--andura-color-caution); color: var(--andura-color-caution); }
+.support-pill.emergency { border-color: var(--andura-color-emergency); color: var(--andura-color-emergency); }
+.support-pill .glyph, .support-tag .glyph { width: 14px; height: 14px; flex: none; }
+
+.tl-release-tick {
+  position: absolute; top: 0; bottom: 0; width: 2px; pointer-events: auto; z-index: 2;
+  transform: translateX(-1px); background: var(--andura-color-ultramarine-text);
+}
+.tl-release-tick.emergency { background: var(--andura-color-emergency); }
+
+.support-drill {
+  margin-top: var(--andura-space-12, 12px); padding-top: var(--andura-space-8);
+  border-top: 1px solid var(--andura-color-line);
+  display: flex; flex-direction: column; gap: var(--andura-space-8);
+}
+.support-summary {
+  font-family: var(--andura-font-mono); font-size: calc(var(--label) * var(--s));
+  font-variant-numeric: tabular-nums slashed-zero; color: var(--andura-color-muted);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--andura-space-4);
+}
+.support-summary .caution, .support-readout .caution { color: var(--andura-color-caution); }
+.support-summary .emergency, .support-readout .emergency { color: var(--andura-color-emergency); }
+.support-compare { display: flex; gap: var(--andura-space-8); flex-wrap: wrap; }
+.support-chips { display: flex; gap: var(--andura-space-8); flex-wrap: wrap; }
+.support-chip {
+  min-height: calc(var(--tgt) * var(--s)); padding: 0 var(--andura-space-12, 12px);
+  font-family: var(--andura-font-mono); font-size: calc(var(--label) * var(--s));
+  letter-spacing: 0.08em; text-transform: uppercase;
+  border: 1px solid var(--andura-color-line); color: var(--andura-color-muted);
+  display: inline-flex; align-items: center; gap: var(--andura-space-4);
+}
+.support-chip.selected {
+  border-color: var(--andura-color-ultramarine); color: var(--andura-color-ultramarine-text);
+  background: var(--andura-color-surface-lift);
+}
+.support-chip.caution { border-color: var(--andura-color-caution); }
+.support-chip.emergency { border-color: var(--andura-color-emergency); }
+.support-readout {
+  padding: var(--andura-space-8); background: var(--andura-color-surface);
+  border: 1px solid var(--andura-color-line);
+  font-family: var(--andura-font-mono); font-size: calc(var(--label) * var(--s));
+  line-height: 1.5; font-variant-numeric: tabular-nums slashed-zero;
+  display: flex; flex-direction: column; gap: var(--andura-space-4);
+}
+.support-readout .sr-head { color: var(--andura-color-text); }
+.support-readout .sr-vals { color: var(--andura-color-text); display: flex; flex-wrap: wrap; gap: var(--andura-space-8); }
+.support-tag { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
