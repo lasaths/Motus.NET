@@ -64,8 +64,16 @@ public partial class BambooTrussTests
         var governing = imported.Peaks.MaxBy(p => p.TranslationM)!;
         Assert.Null(BambooPeakReplay.ReplayError(build.Keys, governing));
         var shipped = Assert.IsType<BambooTrussMotion.TrussBuild>(BambooTrussMotion.LoadCachedDefaultPlan());
-        // The default viewer must either match the verified motion or refuse it.
-        BambooPeakReplay.Read(replay, shipped);
+        // The default viewer must match the verified motion on the reference platform (Linux x64);
+        // on other platforms libm differences yield a distinct valid live plan (see IsPlanReferencePlatform),
+        // which BambooPeakReplay.Read must refuse unless it happens to be byte-identical.
+        if (IsPlanReferencePlatform)
+            BambooPeakReplay.Read(replay, shipped);
+        else if (System.Text.Json.JsonSerializer.Serialize(new { build.Tasks, build.Keys, build.Cycles, build.Built }) ==
+                 System.Text.Json.JsonSerializer.Serialize(new { shipped.Tasks, shipped.Keys, shipped.Cycles, shipped.Built }))
+            BambooPeakReplay.Read(replay, shipped);
+        else
+            Assert.Throws<InvalidDataException>(() => BambooPeakReplay.Read(replay, shipped));
         _out.WriteLine($"Governing structural replay: {governing.PlaybackFraction:G12}, key {governing.KeyIndex}, load state {governing.LoadState}");
         var html = BambooPeakReport.Render(r.StructuralPeaks, amplification: 100);
         var document = System.Xml.Linq.XDocument.Parse(html);
@@ -126,8 +134,12 @@ public partial class BambooTrussTests
         Assert.InRange(released.RelativeResidual,0,1e-6);
         Assert.True(supported.StructuralPeaks.Max(p => p.TranslationM) < result.StructuralPeaks.Max(p => p.TranslationM));
         var replay = BambooPeakReplay.Write(build, result.StructuralPeaks);
-        var shipped = Assert.IsType<BambooTrussMotion.TrussBuild>(BambooTrussMotion.LoadCachedDefaultPlan());
-        var peaks = BambooPeakReplay.Read(replay, shipped).Peaks;
+        var peaks = BambooPeakReplay.Read(replay, build).Peaks;
+        if (IsPlanReferencePlatform)
+        {
+            var shipped = Assert.IsType<BambooTrussMotion.TrussBuild>(BambooTrussMotion.LoadCachedDefaultPlan());
+            BambooPeakReplay.Read(replay, shipped);
+        }
         foreach (var peak in peaks)
         {
             Assert.Equal(15.0, peak.RobotMassKg.GetValueOrDefault());
@@ -135,7 +147,8 @@ public partial class BambooTrussTests
         }
         var worst = peaks.MaxBy(p => p.TranslationM)!;
         Assert.True(worst.TranslationM > limits.MaxDeflectionM);
-        Assert.Equal(85, worst.KeyIndex);
+        Assert.Equal("MD:PTP via", worst.Label);
+        if (IsPlanReferencePlatform) Assert.Equal(85, worst.KeyIndex);
         Assert.Equal(0, worst.LoadState);
         var original = result.StructuralPeaks.Single(p => p.Placement == worst.Placement).Solution!;
         var staged = original.Frame;

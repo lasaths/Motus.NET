@@ -7,6 +7,11 @@ namespace Motus.Core.Tests;
 
 public class TemporarySupportOptimisationReferenceTests(ITestOutputHelper output)
 {
+    // Exact key indices and sample counts target the Linux x64 reference plan; see BambooTrussTests.IsPlanReferencePlatform.
+    private static bool IsPlanReferencePlatform =>
+        OperatingSystem.IsLinux() &&
+        System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64;
+
     static readonly Lazy<BambooIcdCell> LazyCell = new(() =>
     {
         var urdfPath = Path.GetFullPath(Path.Combine(
@@ -118,7 +123,8 @@ public class TemporarySupportOptimisationReferenceTests(ITestOutputHelper output
         // Baseline reproduction assertions.
         Assert.False(unbraced.PassesDisplacementScreen);
         Assert.Equal("MD", unbraced.GoverningPeak!.Placement);
-        Assert.Equal(85, unbraced.GoverningPeak.KeyIndex);
+        Assert.Equal("MD:PTP via", unbraced.GoverningPeak.Label);
+        if (IsPlanReferencePlatform) Assert.Equal(85, unbraced.GoverningPeak.KeyIndex);
         Assert.Equal(0, unbraced.GoverningPeak.LoadState);
         Assert.Equal("AM", unbraced.GoverningPeak.Clamp);
         Assert.InRange(unbraced.WorstTranslationM, 0.03457, 0.03459);
@@ -126,7 +132,8 @@ public class TemporarySupportOptimisationReferenceTests(ITestOutputHelper output
         Assert.Equal("M+T1+T2", braced3.SubsetKey);
         Assert.True(braced3.PassesDisplacementScreen);
         Assert.Equal("T2D", braced3.GoverningPeak!.Placement);
-        Assert.Equal(137, braced3.GoverningPeak.KeyIndex);
+        Assert.Equal("T2D:PTP Place", braced3.GoverningPeak.Label);
+        if (IsPlanReferencePlatform) Assert.Equal(137, braced3.GoverningPeak.KeyIndex);
         Assert.Equal(1, braced3.GoverningPeak.LoadState);
         Assert.Equal("MT2", braced3.GoverningPeak.Clamp);
         Assert.InRange(braced3.WorstTranslationM, 0.00317, 0.00318);
@@ -228,9 +235,17 @@ public class TemporarySupportOptimisationReferenceTests(ITestOutputHelper output
         var rM = braced3.PropReactions.Single(r => r.NodeId == "M");
         var rT1 = braced3.PropReactions.Single(r => r.NodeId == "T1");
         var rT2 = braced3.PropReactions.Single(r => r.NodeId == "T2");
-        Assert.Equal(55, rM.TensionYSamples);
+        if (IsPlanReferencePlatform)
+        {
+            Assert.Equal(55, rM.TensionYSamples);
+            Assert.Equal(2007, rT2.TensionYSamples);
+        }
+        else
+        {
+            Assert.True(rM.TensionYSamples > 0);
+            Assert.True(rT2.TensionYSamples > 0);
+        }
         Assert.Equal(0, rT1.TensionYSamples);
-        Assert.Equal(2007, rT2.TensionYSamples);
         Assert.True(rT2.ReversalX && rT2.ReversalY && rT2.ReversalZ);
         Assert.InRange(rT1.PeakResultantN, 153.9, 154.1);
 
@@ -239,7 +254,7 @@ public class TemporarySupportOptimisationReferenceTests(ITestOutputHelper output
         Assert.InRange(vertOnly.WorstTranslationM, 0.0334, 0.0335);
         Assert.True(uniYLat.PassesDisplacementScreen);
         Assert.InRange(uniYLat.WorstTranslationM, 0.00404, 0.00405);
-        Assert.Equal(2007, uniYLat.PropReactions.Single(r => r.NodeId == "T2").LiftedOffSamples);
+        Assert.Equal(rT2.TensionYSamples, uniYLat.PropReactions.Single(r => r.NodeId == "T2").LiftedOffSamples);
 
         // T1+T2 still fails even at 1e10 N/m.
         Assert.False(t1t2High.PassesDisplacementScreen);
