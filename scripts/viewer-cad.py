@@ -117,7 +117,10 @@ with tempfile.TemporaryDirectory() as tmp:
         opening = [f for f in held if f["Phase"] == "Release"]
         if not moving or not opening or any(f["GapMm"] != 55 for f in held if f["Phase"] != "Release"):
             raise ValueError("Missing or inconsistent IPE carry samples")
-        errors = [np.linalg.norm(np.asarray(f["Block"]) - [.72, .38, .1]) for f in opening]
+        def block_centre(b):
+            arr = np.asarray(b, dtype=float)
+            return arr.reshape(4, 4)[:3, 3] if arr.size == 16 else arr
+        errors = [np.linalg.norm(block_centre(f["Block"]) - [.72, .38, .1]) for f in opening]
         if not np.all(np.isfinite(errors)) or max(errors) > .001:
             raise ValueError(f"Gripper opening away from destination, centre error {max(errors)} m")
         gaps = [f["GapMm"] for f in opening]

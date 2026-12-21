@@ -77,7 +77,9 @@ def verify(cycle, audit):
         else:
             pose = np.eye(4)
             pose[:3, 3] = [.72, -.38, .1]
-        if not np.linalg.norm(pose[:3, 3] - np.asarray(frame["Block"])) <= POSE_LIMIT:
+        raw_block = np.asarray(frame["Block"], dtype=float)
+        block_xyz = raw_block.reshape(4, 4)[:3, 3] if raw_block.size == 16 else raw_block
+        if not np.linalg.norm(pose[:3, 3] - block_xyz) <= POSE_LIMIT:
             raise ValueError("Discontinuous workpiece centre")
         errors.append(check_pose(pose, phase, owner))
     if previous != 2 or release is None:
