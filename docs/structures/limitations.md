@@ -8,7 +8,7 @@ A passing result applies only to the specified calculations.
 | 1. Domain | Materials and section records, frame and stage preparation interface | External solver result interchange and independent assemblies |
 | 2. Orientation | Right-handed member roll, principal-axis stiffness, member and attachment frames | Explicit reference vectors, shear-centre eccentricity and section-aware collision solids |
 | 3. Catalogue | Three manufacturer I/H profiles, steel elasticity, parameterised tube and bamboo approximation | Full EN catalogue, formed corners, channels, angles, strength grades and tested bamboo lots |
-| 4. Verification | Absolute translation, rotation, member chord deviation, elastic stress and circular shear | National Annexes, load combinations, resistance, local and lateral-torsional buckling, connection checks |
+| 4. Verification | Bounded translation, rotation and member chord deviation with sampled locations, elastic stress and circular shear | National Annexes, load combinations, resistance, local and lateral-torsional buckling, connection checks |
 | 5. Integration | Accumulated stages, individual robot configurations, bamboo span limits | Steel handling geometry, automated regrasp and collision revalidation after section changes |
 | 6. Validation | Independent planar SciPy FE cases, analytic and regression tests | External 3D solver benchmarks and physical measurements |
 | 7. Visualisation | SVG centreline and translation contours with amplification and member tooltips | Interactive viewer controls, profile solids, stress and mode animations |

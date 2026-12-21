@@ -543,15 +543,21 @@
       var pair = Array.from(pointers.values());
       return Math.max(1, Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y));
     }
+    var pointerDownAt = null;
     view.addEventListener('pointerdown', function (e) {
       if (e.button !== 0 || pointers.size >= 2) return;
       view.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      pointerDownAt = pointers.size === 1 ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
       view.classList.add('drag');
     });
     function release(e) {
+      var wasClick = e.type === 'pointerup' && pointerDownAt && pointerDownAt.id === e.pointerId &&
+        Math.hypot(e.clientX - pointerDownAt.x, e.clientY - pointerDownAt.y) < 5;
+      if (pointerDownAt && pointerDownAt.id === e.pointerId) pointerDownAt = null;
       pointers.delete(e.pointerId);
       if (!pointers.size) view.classList.remove('drag');
+      if (wasClick) tryPickSupport(e);
     }
     view.addEventListener('pointerup', release);
     view.addEventListener('pointercancel', release);
@@ -588,16 +594,42 @@
     view.addEventListener('keydown', function (e) {
       if (e.key === 'Home') { e.preventDefault(); resetView(); }
     });
-    new ResizeObserver(resize).observe(view);
+    const observer = new ResizeObserver(resize);
+    observer.observe(view);
     window.addEventListener('resize', resize);
     resize();
 
-    function loop() {
-      requestAnimationFrame(loop);
+    let animation;
+    var lastDraw = -Infinity;
+    function loop(now) {
+      if (!ready || !view) return;
+      animation = requestAnimationFrame(loop);
+      // The robot is stationary while a requested structural sample awaits the scan.
+      if (view.dataset.seeking === 'true' && now - lastDraw < 200) return;
+      lastDraw = now;
       renderer.render(scene, camera);
     }
-    requestAnimationFrame(loop);
+    animation = requestAnimationFrame(loop);
     ready = true;
+    window.disposeBamboo = function () {
+      if (!ready) return;
+      ready = false;
+      cancelAnimationFrame(animation);
+      observer.disconnect();
+      window.removeEventListener('resize', resize);
+      scene.traverse(o => {
+        o.geometry?.dispose();
+        for (const mat of [o.material].flat()) {
+          mat?.map?.dispose();
+          mat?.dispose();
+        }
+      });
+      renderer.dispose();
+      renderer.domElement.remove();
+      axisGroups = []; anchorMarkers = []; strutPool = [];
+      colliderByName = {}; hubMeshes = {};
+      scene = camera = renderer = view = null;
+    };
   };
 
   /**
@@ -606,9 +638,256 @@
    * hitParts are Motus contact body names (URDF collision names, 'pole', 'strut', 'ground', mount parts).
    */
   var hubMeshes = {};
+  var structuralOverlay;
+  function showStructuralField(field) {
+    if (structuralOverlay) {
+      scene.remove(structuralOverlay);
+      structuralOverlay.children.forEach(function (line) {
+        line.geometry.dispose();
+        line.material.dispose();
+      });
+      structuralOverlay = null;
+    }
+    if (!field) return;
+    structuralOverlay = new THREE.Group();
+    structuralOverlay.name = 'Warren sampled displacement';
+    field.curves.forEach(function (curve) {
+      [0, field.scale].forEach(function (scale) {
+        var points = curve.Points.map(function (p) {
+          return new THREE.Vector3(p[0] + scale*p[3], p[1] + scale*p[4], p[2] + scale*p[5]);
+        });
+        var material = scale
+          ? new THREE.LineBasicMaterial({color: 0xa9acf2, depthTest: false, depthWrite: false})
+          : new THREE.LineDashedMaterial({color: 0x27dbff, dashSize: .009, gapSize: .005, depthTest: false, depthWrite: false});
+        var line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), material);
+        line.name = curve.Member;
+        line.renderOrder = scale ? 1002 : 1001;
+        line.computeLineDistances();
+        structuralOverlay.add(line);
+      });
+    });
+    scene.add(structuralOverlay);
+  }
+
+  var supportOverlay = null;
+  var supportSelectCallback = null;
+
+  window.registerBambooSupportCallback = function (dotNetRef) {
+    supportSelectCallback = dotNetRef || null;
+  };
+
+  function disposeGroup(group) {
+    if (!group) return;
+    group.traverse(function (obj) {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        if (obj.material.map) obj.material.map.dispose();
+        obj.material.dispose();
+      }
+    });
+  }
+
+  function makeSupportBadge(kind) {
+    var c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 64;
+    var ctx = c.getContext('2d');
+    var isLimit = kind === 'limit';
+    var fg = isLimit ? '#F45536' : '#F0963A';
+    var word = isLimit ? 'LIMIT' : 'UPLIFT';
+    ctx.fillStyle = 'rgba(9, 10, 12, 0.92)';
+    ctx.fillRect(2, 6, 252, 52);
+    ctx.strokeStyle = fg;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(2, 6, 252, 52);
+    ctx.fillStyle = fg;
+    ctx.beginPath();
+    if (isLimit) {
+      // Octagon glyph for P1 LIMIT
+      ctx.moveTo(24, 14); ctx.lineTo(40, 14); ctx.lineTo(50, 24); ctx.lineTo(50, 40);
+      ctx.lineTo(40, 50); ctx.lineTo(24, 50); ctx.lineTo(14, 40); ctx.lineTo(14, 24);
+    } else {
+      // Triangle glyph for P2 UPLIFT
+      ctx.moveTo(32, 13); ctx.lineTo(51, 49); ctx.lineTo(13, 49);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#000000';
+    ctx.font = 'bold 24px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('!', 32, isLimit ? 33 : 37);
+    ctx.fillStyle = fg;
+    ctx.font = '600 24px "IBM Plex Mono", ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(word, 64, 33);
+    var tex = new THREE.CanvasTexture(c);
+    var mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false });
+    var spr = new THREE.Sprite(mat);
+    spr.scale.set(0.095, 0.024, 1);
+    spr.renderOrder = 1005;
+    return spr;
+  }
+
+  function addReactionArrow(parent, origin, rx, ry, rz, colorHex, nodeId) {
+    var mag = Math.hypot(rx, ry, rz);
+    if (!(mag > 1e-6)) return;
+    // Monotonically scaled & clamped arrow length (m)
+    var len = Math.max(0.028, Math.min(0.088, 0.024 + 0.018 * Math.log10(1 + mag)));
+    var dir = new THREE.Vector3(rx / mag, ry / mag, rz / mag);
+    var headLen = Math.min(0.018, len * 0.35);
+    var shaftLen = Math.max(0.008, len - headLen);
+    var arrow = new THREE.Group();
+    arrow.position.copy(origin);
+    var quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    arrow.quaternion.copy(quat);
+
+    var mat = new THREE.MeshBasicMaterial({ color: colorHex, depthTest: false, depthWrite: false });
+    var shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, shaftLen, 10), mat);
+    shaft.position.y = shaftLen * 0.5;
+    shaft.renderOrder = 1003;
+    shaft.userData.supportNodeId = nodeId;
+    arrow.add(shaft);
+
+    var head = new THREE.Mesh(new THREE.ConeGeometry(0.0062, headLen, 12), mat.clone());
+    head.position.y = shaftLen + headLen * 0.5;
+    head.renderOrder = 1003;
+    head.userData.supportNodeId = nodeId;
+    arrow.add(head);
+
+    parent.add(arrow);
+  }
+
+  function showTemporarySupports(supports) {
+    if (supportOverlay) {
+      scene.remove(supportOverlay);
+      disposeGroup(supportOverlay);
+      supportOverlay = null;
+    }
+    if (!supports || !supports.length) return;
+    supportOverlay = new THREE.Group();
+    supportOverlay.name = 'Warren temporary supports';
+
+    supports.forEach(function (s) {
+      if (!s || !s.position || s.position.length < 3) return;
+      var x = s.position[0], y = s.position[1], z = s.position[2];
+      var nodePos = new THREE.Vector3(x, y, z);
+      var prop = new THREE.Group();
+      prop.name = 'support-' + s.nodeId;
+      prop.userData.supportNodeId = s.nodeId;
+
+      if (s.active) {
+        // Matte graphite vertical strut from node to ground Y = 0
+        if (y > 0.002) {
+          var strutMat = new THREE.MeshStandardMaterial({
+            color: 0x8a8c91, roughness: 0.9, metalness: 0.05
+          });
+          var strut = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, y, 12), strutMat);
+          strut.position.set(x, y * 0.5, z);
+          strut.userData.supportNodeId = s.nodeId;
+          prop.add(strut);
+
+          var foot = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.012, 0.003, 14), strutMat.clone());
+          foot.position.set(x, 0.0015, z);
+          foot.userData.supportNodeId = s.nodeId;
+          prop.add(foot);
+        }
+
+        // Node collar + status rim (inner rim stays visible inside any selection outline)
+        var isLimit = !!s.limitBreach;
+        var isUplift = !isLimit && !!s.uplift;
+        var collarColor = isLimit ? 0xf45536 : (isUplift ? 0xf0963a : 0x8a8c91);
+        var collarMat = (isLimit || isUplift)
+          ? new THREE.MeshBasicMaterial({ color: collarColor, depthTest: false, depthWrite: false })
+          : new THREE.MeshStandardMaterial({ color: collarColor, roughness: 0.85, metalness: 0.05 });
+        var collar = new THREE.Mesh(new THREE.TorusGeometry(0.0115, 0.0024, 10, 24), collarMat);
+        collar.position.copy(nodePos);
+        collar.rotation.x = Math.PI * 0.5;
+        if (isLimit || isUplift) collar.renderOrder = 1004;
+        collar.userData.supportNodeId = s.nodeId;
+        prop.add(collar);
+
+        if (isLimit || isUplift) {
+          var badge = makeSupportBadge(isLimit ? 'limit' : 'uplift');
+          badge.position.set(x, y + 0.032, z + 0.022);
+          badge.userData.supportNodeId = s.nodeId;
+          prop.add(badge);
+        }
+
+        // Signed resultant reaction arrow (sparse overview: 1 arrow per active prop)
+        if (s.reactionN && s.reactionN.length >= 3) {
+          var vecColor = isLimit ? 0xf45536 : (isUplift ? 0xf0963a : 0xdadadd);
+          addReactionArrow(prop, nodePos, s.reactionN[0], s.reactionN[1], s.reactionN[2], vecColor, s.nodeId);
+        }
+      } else {
+        // Released prop: ghosted dashed vertical hairline + muted ring in #3C3D41 at 0.35 opacity
+        if (y > 0.002) {
+          var ghostGeo = new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(x, 0, z),
+            nodePos
+          ]);
+          var ghostMat = new THREE.LineDashedMaterial({
+            color: 0x3c3d41, dashSize: 0.008, gapSize: 0.006, transparent: true, opacity: 0.35
+          });
+          var ghostLine = new THREE.Line(ghostGeo, ghostMat);
+          ghostLine.computeLineDistances();
+          ghostLine.userData.supportNodeId = s.nodeId;
+          prop.add(ghostLine);
+        }
+        var ringMat = new THREE.MeshBasicMaterial({
+          color: 0x3c3d41, transparent: true, opacity: 0.35
+        });
+        var ring = new THREE.Mesh(new THREE.TorusGeometry(0.0115, 0.0018, 8, 20), ringMat);
+        ring.position.copy(nodePos);
+        ring.rotation.x = Math.PI * 0.5;
+        ring.userData.supportNodeId = s.nodeId;
+        prop.add(ring);
+      }
+
+      // Selected prop: outer Ultramarine #3A3CFF ring outside the status rim (never covers status)
+      if (s.selected) {
+        var selMat = new THREE.MeshBasicMaterial({
+          color: 0x3a3cff, depthTest: false, depthWrite: false
+        });
+        var selRing = new THREE.Mesh(new THREE.TorusGeometry(0.017, 0.003, 10, 28), selMat);
+        selRing.position.copy(nodePos);
+        selRing.rotation.x = Math.PI * 0.5;
+        selRing.renderOrder = 1004;
+        selRing.userData.supportNodeId = s.nodeId;
+        prop.add(selRing);
+      }
+
+      supportOverlay.add(prop);
+    });
+
+    scene.add(supportOverlay);
+  }
+
+  function tryPickSupport(e) {
+    if (!supportOverlay || !supportSelectCallback || !camera || !renderer) return;
+    var rect = renderer.domElement.getBoundingClientRect();
+    if (!(rect.width > 0 && rect.height > 0)) return;
+    var ndc = new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1
+    );
+    var raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(ndc, camera);
+    var hits = raycaster.intersectObjects(supportOverlay.children, true);
+    for (var i = 0; i < hits.length; i++) {
+      var id = hits[i].object && hits[i].object.userData && hits[i].object.userData.supportNodeId;
+      if (id) {
+        supportSelectCallback.invokeMethodAsync('OnSupportNodeSelected', id);
+        return;
+      }
+    }
+  }
+
   window.setBambooPose = function (payloadJson) {
     if (!ready) return;
     var p = typeof payloadJson === 'string' ? JSON.parse(payloadJson) : payloadJson;
+    showStructuralField(p.structural);
+    showTemporarySupports(p.supports);
     if (p.hubs) Object.keys(hubMeshes).forEach(function (k) {
       var h = hubMeshes[k];
       h.mesh.visible = h.fixed || p.hubs.indexOf(k) >= 0;
@@ -695,7 +974,7 @@
     } else {
       setStrutPose(p.strut);
       for (var j = 1; j < strutPool.length; j++) strutPool[j].visible = false;
-      if (strutPool[0]) strutPool[0].visible = true;
+      if (strutPool[0]) strutPool[0].visible = !!p.strut;
     }
     if (typeof p.axesVisible === 'boolean') {
       frameRoot.visible = p.axesVisible;

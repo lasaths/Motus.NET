@@ -195,17 +195,40 @@ public sealed class TreeFkCollisionChecker : ICollisionChecker
         if (!ToolSceneCollisionFree(state, scene))
             return false;
 
-        if (_attached.Count > 0 && _tipFk is not null && _tipCount > 0)
+        if (_attached.Count > 0)
         {
+            if (_tipFk is null || _tipCount == 0)
+            {
+                LastHit = "Attached bodies require a TCP chain";
+                return false;
+            }
+            if (!AttachAwareCollisionChecker.PairsFree(_attached, scene, _meshBvhCache, _scratch))
+            {
+                LastHit = "Attached workpieces overlap";
+                return false;
+            }
             var tipQ = TipSlice(state.Positions, _tipCount);
             var tcpM = _tipFk.ComputeTcpTransform(tipQ, _base.Frame, _tool.Frame);
             foreach (var body in _attached)
             {
                 var localM = Transforms.Multiply(tcpM, Transforms.FromFrame(body.TcpLocalPose));
                 var attWorldM = CollisionGeometry.ComposeWorldMatrix(localM, body.Geometry.Pose);
+                var payload = CollisionGeometry.Transform(body.Geometry, localM);
+                for (int i = 0; i < _links.Count; i++)
+                {
+                    var id = CollisionBodies.RobotLink(_treeLinkOfEntry[i]);
+                    if (scene.IsPairAllowed(id, body.Geometry.Name) ||
+                        scene.IsPairAllowed(id, CollisionBodies.Attached(body.Name)) ||
+                        scene.IsPairAllowed(_links[i].Geometry.Name, body.Geometry.Name) ||
+                        scene.IsPairAllowed(_links[i].Geometry.Name, CollisionBodies.Attached(body.Name))) continue;
+                    if (!LinkHits(i, payload)) continue;
+                    LastHit = $"{body.Name} vs {_links[i].LinkName}";
+                    return false;
+                }
                 foreach (var obj in scene.Objects)
                 {
-                    if (scene.IsPairAllowed(body.Geometry.Name, obj.Name)) continue;
+                    if (scene.IsPairAllowed(body.Geometry.Name, obj.Name) ||
+                        scene.IsPairAllowed(CollisionBodies.Attached(body.Name), obj.Name)) continue;
                     if (CollisionGeometry.IntersectsAtPose(body.Geometry, attWorldM, obj, _meshBvhCache, _scratch))
                     {
                         LastHit = $"{body.Geometry.Name} vs {obj.Name}";

@@ -1,6 +1,12 @@
+<p align="center">
+  <img src="resources/branding/motus-readme-badge.svg" width="112" height="112" alt="Motus logo">
+</p>
+
 # Motus.NET
 
 .NET 8 **host-agnostic** motion-planning core for models, FK/IK, collision, sampling and Cartesian planners, retiming, export and robotic assembly planning. [Repository version](motus-net.version)
+
+**New to Motus?** [Start with Motus.Core](src/Motus.Core/README.md) to plan and export a joint move in a .NET 8 console app using just one package.
 
 <a href="docs/media/warren_truss_dark_annotated_detailed.mp4" aria-label="Bamboo arm placing the 7 members of a Warren truss over a pit, from the shipped AssemblyPlanner plan"><img src="docs/media/warren_truss_dark_annotated_detailed.gif" alt="Bamboo arm placing the 7 members of a Warren truss over a pit, from the shipped AssemblyPlanner plan" width="100%"></a>
 
@@ -45,7 +51,7 @@ dotnet add package Motus.Construction   # assembly planning (experimental)
 
 | Package | Role |
 |---------|------|
-| `Motus.Core` | Models, `IPlanner`, validation, `PlanningContext`, JSON/CSV export |
+| [`Motus.Core`](https://www.nuget.org/packages/Motus.Core) | Models, `IPlanner`, validation, `PlanningContext`, JSON/CSV export |
 | `Motus.Geometry` | FK/IK, mesh/sphere collision, LIN / industrial motion programs |
 | `Motus.OMPL.NET` | Sampling planners (managed RRT-Connect by default; native OMPL when built) |
 | `Motus.Presets` | JSON presets + `UrdfRobotLoader` / xacro |
@@ -55,6 +61,8 @@ dotnet add package Motus.Construction   # assembly planning (experimental)
 **Rhino / desktop:** managed planning and C# mesh collision are the default — no Linux `.so` required. See [docs/rhino-host.md](docs/rhino-host.md). Stub/NuGet builds often expose only `RrtConnect` in the planner registry; extra OMPL IDs need a full native build. Check `MotusCapabilities.Describe()`.
 
 ## Quick start
+
+For a runnable Core-only example, see [Motus.Core quick start](src/Motus.Core/README.md#plan-and-export-a-joint-move). The example below also uses robot presets, collision checking, and sampling planners.
 
 ```csharp
 var robot = PresetLoader.LoadRobotModelByName("UR10e");
@@ -114,6 +122,8 @@ Pass your own `Structure`, `Site`, `Obstacles` or `RobotUrdfXml` on `AssemblyPla
 **[Structural analysis](docs/structural-analysis.md)** is optional during live build search. A 3D beam model estimates how the partially built structure bends under its own weight, the robot and the carried member. The guide explains how to enable the checks, which loads they include and what a passing result means. `plan.CollisionFree` reports the collision replay only.
 
 **[Structural engineering API](docs/structures/README.md)** compares rolled steel sections, verifies global and span-relative displacements, and exports deformation plots. See the [validation cases](docs/structures/validation.md) and [limitations](docs/structures/limitations.md).
+
+The [structural development roadmap](docs/structural-development-roadmap.md) tracks the work needed to recheck reach, grip and clearance as the structure deforms during assembly.
 
 **[Multi-objective assembly optimisation](docs/structural-analysis.md#multi-objective-assembly-optimisation)** compares replay-verified sequences and robot paths by estimated duration, peak stress utilisation, maximum displacement and estimated drive energy. Set `Search.Optimisation` alongside `Search.Stability` to enable it. The report includes the first feasible score, the selected cost and the search limits reached.
 

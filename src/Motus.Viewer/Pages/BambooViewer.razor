@@ -59,7 +59,7 @@
                     </div>
                     <div class="field">
                         <span>object</span>
-                        <input value="@task.Object" @oninput="e => OnObject(index, e)" />
+                        <input value="@task.Object" readonly title="Single-strut cell" />
                     </div>
                     <div class="field">
                         <span>jawMm</span>
@@ -139,7 +139,7 @@
 
     <footer class="timeline foot" data-motus="@_motusState">
         <div class="tl-controls">
-            <button type="button" class="btn hit playback @(_isPlaying ? "active" : "")" disabled="@(!IsRobotReady)" @onclick="TogglePlay">
+            <button type="button" class="btn hit playback @(_isPlaying ? "active" : "")" disabled="@(!CanPlay)" @onclick="TogglePlay">
                 @(_isPlaying ? "PAUSE" : "PLAY")
             </button>
             <button type="button" class="btn hit" disabled="@(!IsRobotReady)" @onclick="ResetAll">RESET</button>
@@ -151,7 +151,7 @@
             <div class="tl-track">
                 <div class="tl-fill" style="width:@((_scrub / 10.0).ToString("F1", System.Globalization.CultureInfo.InvariantCulture))%"></div>
                 <input type="range" class="tl-scrub hit" min="0" max="1000" step="1" value="@_scrub"
-                       disabled="@(!IsRobotReady)" @oninput="OnScrub" aria-label="Motion" />
+                       disabled="@(!CanPlay)" @oninput="OnScrub" aria-label="Motion" />
             </div>
         </div>
         <span class="estop label">E-STOP: PHYSICAL ONLY</span>
@@ -176,6 +176,7 @@
     private bool? RightGripClosed => _robotReady && _keys.FirstOrDefault(k => k.Label == "Close") is { } close
         ? _gR <= close.GR + ClosedJawToleranceMm : null;
     private double _gL = SupportJawMm;
+    private double _progress;
     private double _gR = 40;
     private int _hold;
     private string _label = "Home";
@@ -192,8 +193,8 @@
     private bool _threeReady;
     private CancellationTokenSource? _playCts;
 
-    /// <summary>Plain-text status for automation / screenshots: clear | stopped | manual-hit.</summary>
-    private string _motusState = "clear";
+    private string _motusState = "unplanned";
+    private bool CanPlay => IsRobotReady && _scan is not null && string.IsNullOrEmpty(_motionError);
 
     private bool IsRobotReady =>
         _robotReady && _qDeg.Length >= 5 && _threeReady;
@@ -247,15 +248,15 @@
         _scanCts?.Cancel();
         _scan = null;
         _motusNote = "";
-        if (_cell is not null)
+        if (_cell is not null && string.IsNullOrEmpty(_motionError))
         {
-            _scan = new BambooMotionScan(_cell, _keys, BambooIcdCell.StrutRest(_tasks), _gL, BambooViewerScanStepDeg);
+            _scan = new BambooMotionScan(_cell, _keys, BambooIcdCell.StrutRest(_tasks), SupportJawMm, BambooViewerScanStepDeg);
             if (_scan.Track.Miss is { } miss) _motusNote = $"Motus: {miss} — strut stays on the ground.";
             _scanCts = new CancellationTokenSource();
             _ = BackgroundScan(_scan, _scanCts.Token);
         }
         if (apply && !_manual)
-            ApplyTask(_scrub / 1000.0);
+            ApplyTask(_progress);
         else if (_manual)
             RunManualCollision();
     }
@@ -309,6 +310,7 @@
         _gR = sample.GR;
         _hold = sample.Hold;
         _label = sample.Label;
+        _progress = t;
         _scrub = (int)Math.Round(t * 1000);
         if (stop is not null)
         {
@@ -323,7 +325,7 @@
         {
             _contacts = Array.Empty<CollisionContact>();
             _collision = false;
-            _motusState = "clear";
+            _motusState = !string.IsNullOrEmpty(_motionError) ? "invalid" : _scan is null ? "unplanned" : "clear";
             _phase = string.IsNullOrEmpty(_motionError) ? sample.Label : _motionError;
         }
     }
@@ -331,7 +333,14 @@
     /// <summary>Manual joint/grip poses: ask Motus directly (current hold state, strut where it is).</summary>
     private void RunManualCollision()
     {
-        if (_cell is null || _scan is null) { _collision = false; return; }
+        if (_cell is null || _scan is null || !string.IsNullOrEmpty(_motionError))
+        {
+            _contacts = Array.Empty<CollisionContact>();
+            _collision = false;
+            _motusState = string.IsNullOrEmpty(_motionError) ? "unplanned" : "invalid";
+            _phase = _motionError;
+            return;
+        }
         _contacts = _cell.Contacts(_qDeg, _gR, _gL, _hold, "Manual", _scan.Track);
         _collision = _contacts.Count > 0;
         _motusState = _collision ? "manual-hit" : "clear";
@@ -434,14 +443,10 @@
     private async Task TogglePlay()
     {
         if (_isPlaying) { StopPlay(); return; }
-        if (!string.IsNullOrEmpty(_motionError))
-        {
-            _phase = _motionError;
-            return;
-        }
+        if (!CanPlay) return;
         _manual = false;
         // Restart from the beginning when at the end or parked on a Motus stop.
-        if (_scrub >= 1000 || _motusState == "stopped") _scrub = 0;
+        if (_progress >= 1 || _motusState == "stopped") _progress = 0;
         _isPlaying = true;
         _playCts = new CancellationTokenSource();
         var token = _playCts.Token;
@@ -452,15 +457,14 @@
     private async Task RunPlayLoop(CancellationToken token)
     {
         const double duration = 14.0;
-        var last = DateTime.UtcNow;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             while (!token.IsCancellationRequested && _isPlaying)
             {
-                var now = DateTime.UtcNow;
-                var dt = Math.Min(0.05, (now - last).TotalSeconds);
-                last = now;
-                var t = Math.Min(1, _scrub / 1000.0 + dt / duration);
+                var dt = clock.Elapsed.TotalSeconds;
+                clock.Restart();
+                var t = Math.Min(1, _progress + dt / duration);
                 // ApplyTask advances the Motus scan through every sample up to t and parks on the
                 // last clear one if Motus reports a contact in between.
                 ApplyTask(t);
@@ -490,6 +494,7 @@
         StopPlay();
         _manual = false;
         _tasks = BambooIcdMotion.DefaultTasks();
+        _progress = 0;
         _scrub = 0;
         _gL = SupportJawMm;
         RefreshMotion(apply: true);
@@ -543,6 +548,7 @@
 
     private async Task AfterTaskEdit(bool frames)
     {
+        StopPlay();
         RefreshMotion(apply: !_manual);
         if (frames) await PushFramesAsync();
         await PushPoseAsync();
@@ -554,11 +560,6 @@
         await AfterTaskEdit(frames: true);
     }
 
-    private Task OnObject(int index, ChangeEventArgs e)
-    {
-        _tasks[index].Object = e.Value?.ToString() ?? "";
-        return Task.CompletedTask;
-    }
 
     private async Task OnJawMm(int index, ChangeEventArgs e)
     {
@@ -580,6 +581,6 @@
     {
         StopPlay();
         _scanCts?.Cancel();
-        await Task.CompletedTask;
+        if (_threeReady) await JS.InvokeVoidAsync("disposeBamboo");
     }
 }

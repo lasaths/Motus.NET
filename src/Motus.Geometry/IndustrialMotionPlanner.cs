@@ -17,7 +17,7 @@ public sealed class IndustrialMotionPlanner
     private readonly BaseFrame _base;
     private readonly ToolFrame _tool;
     private readonly SerialJointChain? _chain;
-    /// <summary>Sticky: empty initial plan scene skips collision for the whole program (Detach must not re-enable checks).</summary>
+    /// <summary>Retain the initial environment policy across detaches. Payload checks are independent.</summary>
     private bool _collisionActive;
 
     public IndustrialMotionPlanner(RobotPreset preset, SerialJointChain? chain = null)
@@ -82,8 +82,7 @@ public sealed class IndustrialMotionPlanner
                     return PlanningResult.Failed(new[] { $"Segment {i + 1} Attach: {err}" });
                 ctx = apply;
                 segmentOptions[i] = liveOptions;
-                // Skip attach pose check when plan started with no obstacles.
-                if (_collisionActive)
+                if (ctx.Attached.Count > 0)
                 {
                     var attachHit = PlanningCollision.ValidateEndpoints(currentState, currentState,
                         liveOptions.CollisionScene, liveOptions.CollisionChecker, includeAttachedBodies: true);
@@ -108,7 +107,7 @@ public sealed class IndustrialMotionPlanner
                 ctx = ctx.Detach(detachSeg.Name, detachSeg.WorldPose);
                 liveOptions = CloneOptions(request.Options, ctx, robotOnly, segment.AllowedCollisionPairs);
                 segmentOptions[i] = liveOptions;
-                if (_collisionActive)
+                if (_collisionActive || ctx.Attached.Count > 0)
                 {
                     var detachHit = PlanningCollision.ValidateEndpoints(currentState, currentState,
                         liveOptions.CollisionScene, liveOptions.CollisionChecker,
@@ -121,7 +120,7 @@ public sealed class IndustrialMotionPlanner
 
             if (segment is SetToolStateSegment or WaitSegment)
             {
-                if (_collisionActive)
+                if (_collisionActive || ctx.Attached.Count > 0)
                 {
                     var holdHit = PlanningCollision.ValidateEndpoints(currentState, currentState,
                         liveOptions.CollisionScene, liveOptions.CollisionChecker,
@@ -302,12 +301,16 @@ public sealed class IndustrialMotionPlanner
         PlanningOptions baseOpts, PlanningContext ctx, ICollisionChecker robotOnly,
         IReadOnlyList<(string A, string B)>? contacts = null)
     {
-        // Robot-vs-scene without attached; attached volumes only vs scene (grasp occupies the part).
+        // Preserve custom robot checks and add payload-vs-link and payload-vs-scene checks.
         ICollisionChecker checker = robotOnly;
         if (ctx.Attached is { Count: > 0 })
         {
             checker = new AttachAwareCollisionChecker(
-                robotOnly, _fk, ctx.Robot.Preset.BaseFrame, ctx.Robot.Preset.ToolFrame, ctx.Attached);
+                robotOnly, _fk, ctx.Robot.Preset.BaseFrame, ctx.Robot.Preset.ToolFrame, ctx.Attached)
+            {
+                PayloadChecker = ctx.Robot.CollisionModel is { Links.Count: > 0 }
+                    ? new RobotMeshCollisionChecker(ctx.Robot, _chain, ctx.Attached) : null
+            };
         }
 
         return new PlanningOptions
@@ -498,7 +501,7 @@ public sealed class IndustrialMotionPlanner
         var checker = options.CollisionChecker;
         var scene = options.CollisionScene ?? new CollisionScene();
         // Sticky empty-scene skip (see Plan): Detach-seeded obstacles must not re-enable checks.
-        if (!_collisionActive)
+        if (!_collisionActive && options.AttachedBodies is not { Count: > 0 })
             return null;
 
         checker ??= CollisionCheckerFactory.Create(robot, attached: options.AttachedBodies);

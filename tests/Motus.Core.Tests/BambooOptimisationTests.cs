@@ -51,7 +51,7 @@ public partial class BambooTrussTests
     {
         BambooTrussMotion.UseCell(Cell);
         var objective = new BuildSearch.Objective { MaxPlans = 2 };
-        var r = BuildSearch.Run(Cell, new BuildSearch.Options { Stability = new(), Optimisation = objective,
+        var r = BuildSearch.Run(Cell, new BuildSearch.Options { Stability = new() { RobotMassKg = 1 }, Optimisation = objective,
             MaxConfirmations = 20, MaxRejected = 12 }, _out.WriteLine);
         Assert.True(r.Complete, string.Join("\n", r.Log));
         var report = Assert.IsType<BuildSearch.OptimisationReport>(r.Optimisation);

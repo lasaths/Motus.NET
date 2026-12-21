@@ -64,10 +64,45 @@
 
     <main class="main @(_showControls ? "editing" : "")">
         <div class="viewport-wrap viewport">
-            <div id="viewport"></div>
-            <div class="grip-states" role="group" aria-label="Gripper states">
-                <ViewerGripStatus Name="L-grip" Closed="LeftGripClosed" />
-                <ViewerGripStatus Name="R-grip" Closed="RightGripClosed" />
+            <div id="viewport" data-seeking="@(_seeking == _peakRequest ? "true" : null)"></div>
+            <div class="vp-top">
+            <div class="vp-top-left">
+                <div class="grip-states" role="group" aria-label="Gripper states">
+                    <ViewerGripStatus Name="L-grip" Closed="LeftGripClosed" />
+                    <ViewerGripStatus Name="R-grip" Closed="RightGripClosed" />
+                </div>
+                @if (_selectedPeak is not null && _evidence?.Fields is not null)
+                {
+                    <div class="disp-pill">Displacement @(_scale)×@(_compareReleased ? " · Released" : "") · nominal robot</div>
+                }
+            </div>
+            @if (SelectedField?.Supports is { Length: > 0 } vpSupports)
+            {
+                var effActive = _compareReleased ? 0 : vpSupports.Count(s => s.Active);
+                var effLimit = _compareReleased ? 0 : vpSupports.Count(s => s.Active && s.LimitBreach);
+                var effUplift = _compareReleased ? 0 : vpSupports.Count(s => s.Active && !s.LimitBreach && s.Uplift);
+                var pillClass = effLimit > 0 ? "emergency" : effUplift > 0 ? "caution" : "";
+                <div class="support-pill @pillClass" data-support-state="@(effActive == 0 ? "released" : effLimit > 0 ? "limit" : effUplift > 0 ? "uplift" : "active")">
+                    @if (effLimit > 0)
+                    {
+                        <svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 0h6l5 5v6l-5 5H5l-5-5V5z" style="fill:var(--andura-color-emergency)"/><path d="M7 3h2v6H7zM7 11h2v2H7z" style="fill:var(--andura-color-void)"/></svg>
+                        <span>PROPS ACTIVE · @effActive · ! @effLimit LIMIT</span>
+                    }
+                    else if (effUplift > 0)
+                    {
+                        <svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0l8 15H0z" style="fill:var(--andura-color-caution)"/><path d="M7 5h2v5H7zM7 11h2v2H7z" style="fill:var(--andura-color-void)"/></svg>
+                        <span>PROPS ACTIVE · @effActive · ! @effUplift UPLIFT</span>
+                    }
+                    else if (effActive > 0)
+                    {
+                        <span>PROPS ACTIVE · @effActive</span>
+                    }
+                    else
+                    {
+                        <span>PROPS RELEASED · BARE FRAME</span>
+                    }
+                </div>
+            }
             </div>
             <div class="legend label">ORTHO · HOME TO RESET · <span class="text">RING</span> CLAMPED OR HOLDING CANE@(IsStop ? " · " : "")@if (IsStop) {<span class="em">RED</span><span> MOTUS HIT</span>}</div>
         </div>
@@ -131,7 +166,7 @@
                             </div>
                             <div class="field">
                                 <span>jaw</span>
-                                <input type="number" step="1" value="@task.JawMm" @oninput="e => OnJawMm(index, e)" />
+                                <input type="number" value="@task.JawMm" readonly title="Defined by the truss planner" />
                                 <em>mm</em>
                             </div>
                             @if (task.Identity == "walk")
@@ -151,7 +186,7 @@
                                 var pname = plane.Name;
                                 <div class="field">
                                     <span class="trunc" title="@pname">@pname</span>
-                                    <input type="number" step="0.5" title="Nudge @pname along world Y, millimetres"
+                                    <input type="number" step="0.5" readonly="@(task.Identity != "walk")" title="Planner target Y offset, millimetres"
                                            value="@plane.YMm"
                                            @oninput="e => OnPlaneYMm(index, pname, e)" />
                                     <em>mm</em>
@@ -186,6 +221,139 @@
             {
                 <p class="warn motus-hit">@_motusNote</p>
             }
+
+            <details class="sect">
+                <summary class="hit label">STRUCTURAL SAMPLES <span class="chev">›</span></summary>
+                <p class="note">Load warren-replay.json from a verified Warren run.</p>
+                <InputFile OnChange="LoadStructuralEvidence" disabled="@(!IsRobotReady)" accept=".json,application/json" />
+                @if (!string.IsNullOrEmpty(_evidenceNote))
+                {
+                    <p class="note" role="status">@_evidenceNote</p>
+                }
+                @if (_evidence is not null)
+                {
+                    @foreach (var peak in _evidence.Peaks)
+                    {
+                        <div class="row">
+                            <span class="label">@peak.Placement · @((peak.TranslationM * 1000).ToString("F4")) mm</span>
+                            <button type="button" class="btn hit" @onclick="() => InspectPeak(peak)">INSPECT</button>
+                        </div>
+                    }
+                }
+                @if (_selectedPeak is { } selected)
+                {
+                    @if (_evidence?.Fields is not null)
+                    {
+                        <label class="note">Displacement display
+                            <select @bind="_scale" @bind:after="PushPoseAsync">
+                                <option value="1">1× physical</option>
+                                <option value="10">10×</option>
+                                <option value="100">100×</option>
+                            </select>
+                        </label>
+                        <p class="note">Cyan dashed reference · lavender displaced centrelines. Robot and collision scan remain nominal.</p>
+                    }
+                    else
+                    {
+                        <p class="note">Legacy file contains nominal poses only.</p>
+                    }
+                    <p class="note">Assumed robot mass @(selected.RobotMassKg is double kg ? $"{kg:G5} kg" : "unrecorded") · cane separate</p>
+                    <p class="note">Key @selected.KeyIndex · @selected.Label · @selected.PlaybackFraction.ToString("P4")</p>
+                    <p class="note">Clamp @selected.Clamp · payload @(selected.LoadState == 1 ? "held" : selected.LoadState == 2 ? "released" : "empty") · robot @(selected.RobotOnFrame ? "on frame" : "externally supported")</p>
+                    <p class="note">Peak @((selected.TranslationM * 1000).ToString("F5")) mm · self-weight @((selected.SelfWeightTranslationM * 1000).ToString("F5")) mm. Sampled first-order results, not a continuous clearance check.</p>
+                    @if (SelectedField?.Supports is { Length: > 0 } supports)
+                    {
+                        var effActive = _compareReleased ? 0 : supports.Count(s => s.Active);
+                        var effLimit = _compareReleased ? 0 : supports.Count(s => s.Active && s.LimitBreach);
+                        var effUplift = _compareReleased ? 0 : supports.Count(s => s.Active && !s.LimitBreach && s.Uplift);
+                        var maxR = _compareReleased ? 0.0 : supports.Where(s => s.Active).Select(ReactionNorm).DefaultIfEmpty(0.0).Max();
+                        var chosen = ActiveSelectedSupport(supports);
+                        <div class="support-drill" data-support-drill="true">
+                            <div class="support-summary">
+                                <span>PROPS @effActive ACTIVE · MAX |R| @maxR.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) N</span>
+                                @if (effLimit > 0)
+                                {
+                                    <span class="emergency">· ! @effLimit LIMIT</span>
+                                }
+                                else if (effUplift > 0)
+                                {
+                                    <span class="caution">· ! @effUplift UPLIFT</span>
+                                }
+                            </div>
+                            @if (SelectedField.ReleasedCurves is { Length: > 0 })
+                            {
+                                <div class="support-compare">
+                                    <button type="button" class="btn mini hit @(!_compareReleased ? "active" : "")" @onclick="() => SetCompareReleased(false)">BRACED</button>
+                                    <button type="button" class="btn mini hit @(_compareReleased ? "active" : "")" @onclick="() => SetCompareReleased(true)">RELEASED</button>
+                                </div>
+                            }
+                            <div class="support-chips">
+                                @foreach (var sup in supports)
+                                {
+                                    var nodeId = sup.NodeId;
+                                    var isSel = chosen is not null && chosen.NodeId == nodeId;
+                                    var isSupActive = !_compareReleased && sup.Active;
+                                    var chipState = isSupActive && sup.LimitBreach ? "emergency" : isSupActive && sup.Uplift ? "caution" : "";
+                                    <button type="button" class="support-chip hit @(isSel ? "selected" : "") @chipState" @onclick="() => SelectSupportAsync(nodeId)">
+                                        <span>@nodeId</span>
+                                        @if (isSupActive && sup.LimitBreach)
+                                        {
+                                            <span class="emergency">! LIMIT</span>
+                                        }
+                                        else if (isSupActive && sup.Uplift)
+                                        {
+                                            <span class="caution">! UPLIFT</span>
+                                        }
+                                        else if (!isSupActive)
+                                        {
+                                            <span>REL</span>
+                                        }
+                                    </button>
+                                }
+                            </div>
+                            @if (chosen is not null)
+                            {
+                                var isChosenActive = !_compareReleased && chosen.Active;
+                                var rx = isChosenActive ? chosen.ReactionN[0] : 0.0;
+                                var ry = isChosenActive ? chosen.ReactionN[1] : 0.0;
+                                var rz = isChosenActive ? chosen.ReactionN[2] : 0.0;
+                                var rNorm = isChosenActive ? ReactionNorm(chosen) : 0.0;
+                                <div class="support-readout">
+                                    <div class="sr-head">NODE @chosen.NodeId · @(isChosenActive ? $"ACTIVE ({FormatStiffness(chosen.StiffnessNPerM)})" : "RELEASED")</div>
+                                    <div class="sr-vals">
+                                        <span>RX @FormatSigned(rx) N</span>
+                                        <span class="@(isChosenActive && chosen.LimitBreach ? "emergency" : isChosenActive && chosen.Uplift ? "caution" : "")">
+                                            RY @FormatSigned(ry) N
+                                            @if (isChosenActive && chosen.LimitBreach)
+                                            {
+                                                <span class="support-tag emergency">
+                                                    <svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 0h6l5 5v6l-5 5H5l-5-5V5z" style="fill:var(--andura-color-emergency)"/><path d="M7 3h2v6H7zM7 11h2v2H7z" style="fill:var(--andura-color-void)"/></svg>
+                                                    <span>! LIMIT</span>
+                                                </span>
+                                            }
+                                            else if (isChosenActive && chosen.Uplift)
+                                            {
+                                                <span class="support-tag caution">
+                                                    <svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0l8 15H0z" style="fill:var(--andura-color-caution)"/><path d="M7 5h2v5H7zM7 11h2v2H7z" style="fill:var(--andura-color-void)"/></svg>
+                                                    <span>! UPLIFT</span>
+                                                </span>
+                                            }
+                                        </span>
+                                        <span>RZ @FormatSigned(rz) N</span>
+                                    </div>
+                                    <div class="sr-vals">
+                                        <span>|R| @rNorm.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) N</span>
+                                        @if (chosen.ReleaseDeviationM is double devM)
+                                        {
+                                            <span>RELEASE DEV @FormatSignedMm(devM * 1000.0) mm</span>
+                                        }
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                }
+            </details>
 
             <details class="sect">
                 <summary class="hit label">MANUAL JOG <span class="chev">›</span></summary>
@@ -240,7 +408,7 @@
 
     <footer class="timeline foot" data-motus="@_motusState">
         <div class="tl-controls">
-            <button type="button" class="btn hit playback @(_isPlaying ? "active" : "")" disabled="@(!IsRobotReady)" @onclick="TogglePlay">
+            <button type="button" class="btn hit playback @(_isPlaying ? "active" : "")" disabled="@(!CanPlay)" @onclick="TogglePlay">
                 @(_isPlaying ? "PAUSE" : "PLAY")
             </button>
             <button type="button" class="btn hit" disabled="@(!IsRobotReady)" @onclick="ResetAll">RESET</button>
@@ -263,8 +431,16 @@
             </div>
             <div class="tl-track">
                 <div class="tl-fill" style="width:@((_t * 100).ToString("F3", System.Globalization.CultureInfo.InvariantCulture))%"></div>
+                @if (EffectiveReleaseFraction is double rf)
+                {
+                    var relCount = SelectedField?.Supports?.Length ?? _evidence?.Fields?.FirstOrDefault(f => f.Supports is { Length: > 0 })?.Supports?.Length ?? 0;
+                    var hasLimit = SelectedField?.Supports?.Any(s => s.Active && s.LimitBreach) == true;
+                    <div class="tl-release-tick @(hasLimit ? "emergency" : "")"
+                         style="left:@((rf * 100).ToString("F3", System.Globalization.CultureInfo.InvariantCulture))%"
+                         title="@($"PROP RELEASE · {relCount} props removed")"></div>
+                }
                 <input type="range" class="tl-scrub hit" min="0" max="1000" step="1" value="@_scrub"
-                       disabled="@(!IsRobotReady)" @oninput="OnScrub" aria-label="Motion" />
+                       disabled="@(!CanPlay)" @oninput="OnScrub" aria-label="Motion" />
             </div>
         </div>
         <span class="estop label">E-STOP: PHYSICAL ONLY</span>
@@ -281,6 +457,22 @@
     private List<BambooIcdMotion.MotionKey> _keys = new();
     private List<BambooTrussMotion.CycleBound> _cycles = new();
     private List<BambooTrussTimeline.Block> _blocks = new();
+    private BambooTrussMotion.TrussBuild? _replayBuild;
+    private BambooPeakReplay.Bundle? _evidence;
+    private BambooBuildSearch.StagePeak? _selectedPeak;
+    private string? _selectedSupportNode;
+    private bool _compareReleased;
+    private DotNetObjectReference<BambooTrussViewer>? _supportCallbackRef;
+    private int _seeking = -1;
+    private int _peakRequest;
+    private void CancelInspection()
+    {
+        if (_seeking == _peakRequest) _evidenceNote = "";
+        _peakRequest++;
+    }
+
+    private int _scale = 1;
+    private string _evidenceNote = "";
     private BambooTrussScan? _trussScan;
     private string _motionError = "";
     private string _motusNote = "";
@@ -310,8 +502,8 @@
     private bool _threeReady;
     private CancellationTokenSource? _playCts;
 
-    /// <summary>Plain-text status for automation / screenshots: clear | stopped | manual-hit.</summary>
-    private string _motusState = "clear";
+    private string _motusState = "unplanned";
+    private bool CanPlay => IsRobotReady && _trussScan is not null && string.IsNullOrEmpty(_motionError);
 
     private bool IsRobotReady =>
         _robotReady && _qDeg.Length >= 5 && _threeReady;
@@ -346,6 +538,8 @@
                     ["store"] = BambooTrussLayout.StoreDescription()
                 };
                 await JS.InvokeVoidAsync("initThreeJs", JsonSerializer.Serialize(merged));
+                _supportCallbackRef = DotNetObjectReference.Create(this);
+                await JS.InvokeVoidAsync("registerBambooSupportCallback", _supportCallbackRef);
                 _threeReady = true;
             }
             catch (JSException ex)
@@ -361,7 +555,7 @@
         StateHasChanged();
         await Task.Delay(1);
         await RefreshMotionAsync(apply: true);
-        _robotReady = true;
+        _robotReady = _cell is not null && _threeReady;
         if (string.IsNullOrEmpty(_motionError))
             _phase = _keys.Count > 0 ? BambooIcdMotion.Sample(_keys, 0).Label : "Home";
         StateHasChanged();
@@ -390,8 +584,16 @@
         }
     }
 
+    private int _revision;
+
     private async Task RefreshMotionAsync(bool apply)
     {
+        InvalidateEvidence();
+        _replayBuild = null;
+        int revision = ++_revision;
+        _scanCts?.Cancel();
+        _trussScan = null;
+        _motusState = "planning";
         // Same Motus cell the 0.5° Play scan uses — required under WASM (planner cannot LoadFile).
         if (_cell is not null)
         {
@@ -399,12 +601,14 @@
             BambooTrussMotion.UseCell(_cell);
             if (retryDefaults) _tasks = BambooTrussMotion.ShippedTasks();
         }
-        var built = await BambooTrussMotion.BuildAsync(_tasks, async memberId =>
+        var built = await BambooTrussMotion.BuildAsync(_tasks.Select(CopyTask).ToList(), async memberId =>
         {
+            if (revision != _revision) return;
             _phase = $"Planning {memberId}…";
             await InvokeAsync(StateHasChanged);
             await Task.Delay(1);
         }, useCache: true);
+        if (revision != _revision) return;
         _motionError = built.Error;
         _planNotes = built.Notes.ToList();
         if (built.Grips.Count > 0)
@@ -413,13 +617,14 @@
             if (worst.Count > 0)
                 _planNotes.Add($"Grip FK residual (worst of {worst.Count}): {worst.Max(g => g.PosM) * 1000:F4} mm, {worst.Max(g => g.AxisDeg):F4}° (tolerance {BambooGripKinematics.GripPosTolM * 1000:F1} mm / {BambooGripKinematics.GripAxisTolDeg:F1}°)");
         }
+        _replayBuild = built;
         _keys = built.Keys;
         _cycles = built.Cycles;
         _blocks = BambooTrussTimeline.Blocks(_keys, _cycles);
         _scanCts?.Cancel();
         _trussScan = null;
         _motusNote = "";
-        if (_cell is not null)
+        if (_cell is not null && string.IsNullOrEmpty(_motionError))
         {
             _trussScan = new BambooTrussScan(_cell, _keys, _cycles, BambooTrussLayout.Members, _gL);
             if (_trussScan.TrackMiss is { } miss) _motusNote = $"Motus: {miss} — strut stays on the ground.";
@@ -468,6 +673,8 @@
 
     private void ApplyTask(double t)
     {
+        CancelInspection();
+        _selectedPeak = null;
         t = Math.Clamp(t, 0, 1);
         BambooTrussScan.Hit? stop = null;
         if (_trussScan is not null && string.IsNullOrEmpty(_motionError))
@@ -499,14 +706,23 @@
         {
             _contacts = Array.Empty<CollisionContact>();
             _collision = false;
-            _motusState = "clear";
+            _motusState = !string.IsNullOrEmpty(_motionError) ? "invalid" : _trussScan is null ? "unplanned" : "clear";
             _phase = string.IsNullOrEmpty(_motionError) ? sample.Label : _motionError;
         }
     }
 
     private void RunManualCollision()
     {
-        if (_cell is null || _trussScan is null) { _collision = false; return; }
+        CancelInspection();
+        _selectedPeak = null;
+        if (_cell is null || _trussScan is null || !string.IsNullOrEmpty(_motionError))
+        {
+            _contacts = Array.Empty<CollisionContact>();
+            _collision = false;
+            _motusState = string.IsNullOrEmpty(_motionError) ? "unplanned" : "invalid";
+            _phase = _motionError;
+            return;
+        }
         // Manual sliders move the joints about the plan's clamped base at this time (the base never floats).
         _contacts = _trussScan.ContactsAt(_t, _qDeg, _gR, _gL, _hold);
         _collision = _contacts.Count > 0;
@@ -554,6 +770,24 @@
             axesVisible = _axesVisible,
             leftClosed = LeftGripClosed == true,
             rightClosed = RightGripClosed == true,
+            structural = SelectedField is { } selField
+                ? new
+                {
+                    scale = _scale,
+                    curves = _compareReleased && selField.ReleasedCurves is { Length: > 0 } ? selField.ReleasedCurves : selField.Curves
+                } : null,
+            supports = SelectedField?.Supports is { Length: > 0 } supList
+                ? supList.Select(s => new
+                {
+                    nodeId = s.NodeId,
+                    position = s.Position,
+                    stiffnessNPerM = s.StiffnessNPerM,
+                    reactionN = s.ReactionN,
+                    active = !_compareReleased && s.Active,
+                    uplift = !_compareReleased && s.Uplift,
+                    limitBreach = !_compareReleased && s.LimitBreach,
+                    selected = ActiveSelectedSupport(supList)?.NodeId == s.NodeId
+                }).ToArray() : null,
             hitParts = HitParts()
         };
         await JS.InvokeVoidAsync("setBambooPose", JsonSerializer.Serialize(payload));
@@ -590,6 +824,90 @@
             })
         });
         await JS.InvokeVoidAsync("setBambooFrames", JsonSerializer.Serialize(frames));
+    }
+
+    private void InvalidateEvidence()
+    {
+        if (_evidence is not null) _evidenceNote = "Motion changed. Import evidence for the rebuilt plan.";
+        _evidence = null;
+        CancelInspection();
+        _selectedPeak = null;
+        _selectedSupportNode = null;
+        _compareReleased = false;
+    }
+
+    private async Task LoadStructuralEvidence(InputFileChangeEventArgs e)
+    {
+        InvalidateEvidence();
+        _scale = 1;
+        await PushPoseAsync();
+        var build = _replayBuild;
+        if (!IsRobotReady || build is null || !string.IsNullOrEmpty(_motionError))
+        {
+            _evidenceNote = "Build the motion before importing structural evidence.";
+            return;
+        }
+        try
+        {
+            using var stream = e.File.OpenReadStream(5 * 1024 * 1024);
+            using var reader = new StreamReader(stream);
+            var json = await reader.ReadToEndAsync();
+            if (!ReferenceEquals(build, _replayBuild))
+                throw new InvalidDataException("Motion changed during import.");
+            _evidence = BambooPeakReplay.Read(json, build);
+            _evidenceNote = "Evidence matches this nominal replay. Select a structural sample to inspect.";
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException)
+        {
+            _evidenceNote = $"Evidence rejected: {ex.Message}";
+        }
+    }
+
+    private async Task InspectPeak(BambooBuildSearch.StagePeak peak)
+    {
+        CancelInspection();
+        _selectedPeak = null;
+        _selectedSupportNode = null;
+        _compareReleased = false;
+        if (_evidence is null || !_evidence.Peaks.Contains(peak) || !IsRobotReady ||
+            _replayBuild is null || _trussScan is null || !string.IsNullOrEmpty(_motionError)) return;
+        if (BambooPeakReplay.ReplayError(_keys, peak) is { } error)
+        {
+            await PushPoseAsync();
+            _evidenceNote = error;
+            return;
+        }
+        StopPlay();
+        var scan = _trussScan;
+        var request = ++_peakRequest;
+        _seeking = request;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        long nextUpdate = 0;
+        _evidenceNote = "Checking motion to the selected sample…";
+        await PushPoseAsync();
+        if (request != _peakRequest) return;
+        while (!scan.Complete && scan.FirstHit is null && scan.Frontier < peak.PlaybackFraction)
+        {
+            scan.StepFor(32);
+            if (clock.ElapsedMilliseconds >= nextUpdate)
+            {
+                _evidenceNote = $"Checking motion · {scan.Frontier:P1} of timeline reached · target {peak.PlaybackFraction:P1}";
+                StateHasChanged();
+                nextUpdate = clock.ElapsedMilliseconds + 500;
+            }
+            await Task.Delay(1);
+            if (request != _peakRequest || scan != _trussScan || _evidence is null || _isPlaying) return;
+        }
+        _seeking = -1;
+        _manual = false;
+        ApplyTask(peak.PlaybackFraction);
+        if (_motusState == "clear" && Math.Abs(_t - peak.PlaybackFraction) <= 1e-12)
+        {
+            _selectedPeak = peak;
+            _evidenceNote = "Evidence matches this nominal replay.";
+        }
+        else _evidenceNote = "Motus stopped replay before the selected sample.";
+        await PushPoseAsync();
     }
 
     private static bool TryParse(ChangeEventArgs e, out double v) =>
@@ -629,7 +947,7 @@
     /// <summary>Timeline: clicking a task block jumps to its start (Motus stops still apply via ApplyTask).</summary>
     private async Task JumpTo(double t)
     {
-        if (!IsRobotReady) return;
+        if (!CanPlay) return;
         StopPlay();
         _manual = false;
         ApplyTask(Math.Clamp(t + 1e-9, 0, 1));
@@ -654,12 +972,10 @@
 
     private async Task TogglePlay()
     {
+        CancelInspection();
+        _selectedPeak = null;
         if (_isPlaying) { StopPlay(); return; }
-        if (!string.IsNullOrEmpty(_motionError))
-        {
-            _phase = _motionError;
-            return;
-        }
+        if (!CanPlay) return;
         _manual = false;
         // Restart from the beginning when at the end or parked on a Motus stop.
         if (_t >= 1 - 1e-9 || _motusState == "stopped") { _t = 0; _scrub = 0; }
@@ -673,15 +989,14 @@
 
     private async Task RunPlayLoop(CancellationToken token)
     {
-        var last = DateTime.UtcNow;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var playback = _playback;
         try
         {
             while (!token.IsCancellationRequested && _isPlaying && playback is not null)
             {
-                var now = DateTime.UtcNow;
-                var dt = (now - last).TotalSeconds;
-                last = now;
+                var dt = clock.Elapsed.TotalSeconds;
+                clock.Restart();
                 // Motus work per frame is time-boxed: playback waits on the verified frontier instead of
                 // forcing the remaining scan synchronously on the UI thread (that froze the page for
                 // seconds, then the clock had run past the blocks that were never drawn).
@@ -750,13 +1065,10 @@
         return true;
     }
 
-    private async Task DuplicateTask(int index)
-    {
-        var src = _tasks[index];
-        var copy = new BambooIcdMotion.TaskEdit
+    private static BambooIcdMotion.TaskEdit CopyTask(BambooIcdMotion.TaskEdit src) => new()
         {
             Identity = src.Identity,
-            Gait = src.Gait,
+            Gait = src.Gait, Via = src.Via,
             Object = src.Object,
             JawMm = src.JawMm,
             Planes = src.Planes.Select(p => new BambooIcdMotion.PlaneEdit
@@ -764,7 +1076,10 @@
                 Name = p.Name, X = p.X, Y0 = p.Y0, Z = p.Z, PitchDeg = p.PitchDeg, YawDeg = p.YawDeg, YMm = p.YMm
             }).ToList()
         };
-        _tasks.Insert(index + 1, copy);
+
+    private async Task DuplicateTask(int index)
+    {
+        _tasks.Insert(index + 1, CopyTask(_tasks[index]));
         await AfterTaskEdit(frames: true);
     }
 
@@ -777,12 +1092,17 @@
 
     private async Task AfterTaskEdit(bool frames)
     {
+        StopPlay();
         await RefreshMotionAsync(apply: !_manual);
         if (frames) await PushFramesAsync();
         await PushPoseAsync();
     }
 
-    private void OnGait(int index, ChangeEventArgs e) => _tasks[index].Gait = e.Value?.ToString();
+    private async Task OnGait(int index, ChangeEventArgs e)
+    {
+        _tasks[index].Gait = e.Value?.ToString();
+        await AfterTaskEdit(frames: true);
+    }
 
     private async Task OnIdentity(int index, ChangeEventArgs e)
     {
@@ -790,18 +1110,14 @@
         await AfterTaskEdit(frames: true);
     }
 
-    private Task OnObject(int index, ChangeEventArgs e)
+    private async Task OnObject(int index, ChangeEventArgs e)
     {
+        InvalidateEvidence();
+        _replayBuild = null;
         _tasks[index].Object = e.Value?.ToString() ?? "";
-        return Task.CompletedTask;
+        await AfterTaskEdit(frames: true);
     }
 
-    private async Task OnJawMm(int index, ChangeEventArgs e)
-    {
-        if (!TryParse(e, out var v)) return;
-        _tasks[index].JawMm = v;
-        await AfterTaskEdit(frames: false);
-    }
 
     private async Task OnPlaneYMm(int index, string planeName, ChangeEventArgs e)
     {
@@ -812,11 +1128,79 @@
         await AfterTaskEdit(frames: true);
     }
 
+    [JSInvokable]
+    public async Task OnSupportNodeSelected(string nodeId)
+    {
+        if (SelectedField?.Supports is not { Length: > 0 } supports ||
+            !supports.Any(s => string.Equals(s.NodeId, nodeId, StringComparison.Ordinal)))
+            return;
+        _selectedSupportNode = nodeId;
+        StateHasChanged();
+        await PushPoseAsync();
+    }
+
+    private async Task SelectSupportAsync(string nodeId)
+    {
+        _selectedSupportNode = nodeId;
+        await PushPoseAsync();
+    }
+
+    private async Task SetCompareReleased(bool released)
+    {
+        _compareReleased = released;
+        await PushPoseAsync();
+    }
+
+    private BambooPeakReplay.Field? SelectedField =>
+        _selectedPeak is { } peak && _evidence?.Fields is { } fields
+            ? fields.FirstOrDefault(f => f.Sample == peak)
+            : null;
+
+    private double? EffectiveReleaseFraction =>
+        SelectedField?.ReleaseFraction
+        ?? _evidence?.ReleaseFraction
+        ?? _evidence?.Fields?.Select(f => f.ReleaseFraction).FirstOrDefault(f => f.HasValue);
+
+    private BambooPeakReplay.TemporarySupport? ActiveSelectedSupport(BambooPeakReplay.TemporarySupport[] supports)
+    {
+        if (supports.Length == 0) return null;
+        if (!string.IsNullOrEmpty(_selectedSupportNode))
+        {
+            var match = supports.FirstOrDefault(s => string.Equals(s.NodeId, _selectedSupportNode, StringComparison.Ordinal));
+            if (match is not null) return match;
+        }
+        return supports.FirstOrDefault(s => s.Active && s.LimitBreach)
+            ?? supports.FirstOrDefault(s => s.Active && s.Uplift)
+            ?? supports[0];
+    }
+
+    private static double ReactionNorm(BambooPeakReplay.TemporarySupport s) =>
+        Math.Sqrt(s.ReactionN[0] * s.ReactionN[0] + s.ReactionN[1] * s.ReactionN[1] + s.ReactionN[2] * s.ReactionN[2]);
+
+    private static string FormatSigned(double v) =>
+        Math.Abs(v) < 0.05 ? "0.0" : v.ToString("+0.0;-0.0;0.0", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string FormatSignedMm(double v) =>
+        Math.Abs(v) < 0.005 ? "0.00" : v.ToString("+0.00;-0.00;0.00", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string FormatStiffness(double k) =>
+        k >= 1e6 ? $"{k / 1e6:G3} MN/m"
+        : k >= 1e3 ? $"{k / 1e3:G3} kN/m"
+        : $"{k:G3} N/m";
+
     public async ValueTask DisposeAsync()
     {
+        ++_revision;
         StopPlay();
+        _peakRequest++;
         _scanCts?.Cancel();
-        await Task.CompletedTask;
+        if (_supportCallbackRef is not null)
+        {
+            try { await JS.InvokeVoidAsync("registerBambooSupportCallback", (object?)null); } catch { }
+            _supportCallbackRef.Dispose();
+            _supportCallbackRef = null;
+        }
+        if (_threeReady) await JS.InvokeVoidAsync("disposeBamboo");
     }
 
     // ---- Presentation only (ANDURA UI): derived read-only views of existing state; no planner/collision logic. ----

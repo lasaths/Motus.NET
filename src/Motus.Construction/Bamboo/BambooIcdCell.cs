@@ -239,7 +239,7 @@ public sealed class BambooIcdCell
     /// <summary>Viewer point → Motus point.</summary>
     public static (double X, double Y, double Z) ViewerToMotusPoint(double x, double y, double z) => (x, -z, y);
 
-    /// <summary>Jaw-plate centre offset along jaw X for an opening in mm (same formula as viewer.js setOpening).</summary>
+    /// <summary>Jaw-plate centre offset along jaw X for an opening in mm.</summary>
     public static double PlateShift(double openingMm) => openingMm / 1000.0 / 2 + 0.002;
 
     public static double[] RadFromDeg(IReadOnlyList<double> deg)
@@ -773,16 +773,18 @@ public sealed class BambooIcdCell
 
     /// <summary>JSON-friendly cell description for viewer.js (parts + environment), so drawing == collision.</summary>
     private TreeForwardKinematics? _displayFk;
+    private int[]? _displaySlots;
+    private double[][]? _displayWorld;
 
     // Absolute viewer matrices, including the moving mount for R-base truss steps.
     public object DisplayPose(double[] degrees, double leftMm, double rightMm, double[]? mount = null)
     {
         var tree = Urdf.Tree!;
-        var world = tree.Links.Select(_ => new double[16]).ToArray();
+        var fk = _displayFk ??= new TreeForwardKinematics(tree);
+        var slots = _displaySlots ??= fk.BindDrivers(Urdf.JointNames);
+        var world = _displayWorld ??= tree.Links.Select(_ => new double[16]).ToArray();
         var q = RadFromDeg(degrees);
-        var drivers = tree.DriverJointIndices.Select(i =>
-            q[Array.IndexOf(Urdf.JointNames.ToArray(), tree.Joints[i].Name)]).ToArray();
-        (_displayFk ??= new TreeForwardKinematics(tree)).ComputeLinkTransformsInto(drivers, world);
+        fk.ComputeLinkTransformsInto(slots.Select(i => q[i]).ToArray(), world);
         var basis = Transforms.Multiply(mount ?? MountViewer,
             Transforms.Inverse(world[tree.IndexOfLink(Robot.L.Link)]));
         return new {

@@ -54,7 +54,7 @@
                 </div>
             </div>
             <p class="muted">Move a 60 mm wide block between two stations. The six arm joints and coupled fingers use Motus forward kinematics.</p>
-            <p class="muted">Motus PickPlaceCycle · CAD playback. Sampled collision checks use a gripper envelope. Simulation only. <a href="ur10e-data/NOTICE.txt">Credits</a></p>
+            <p class="muted">Motus PickPlaceCycle · CAD playback. Sampled checks include articulated finger meshes. Simulation only. <a href="ur10e-data/NOTICE.txt">Credits</a></p>
             <ViewerLinks Current="ur10e/" />
         </aside>
     </main>
@@ -104,6 +104,12 @@
             _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/ur-transfer.js");
             if (_disposed) { await _module.DisposeAsync(); return; }
             _scene = await _module.InvokeAsync<IJSObjectReference>("create", _view, _model.Names, _model.Plan.Boxes);
+            if (_disposed)
+            {
+                await _scene.InvokeVoidAsync("dispose");
+                await _scene.DisposeAsync();
+                return;
+            }
             await Draw();
         }
         catch (Exception ex) { _error = ex.Message; _frame = null; }

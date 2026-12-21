@@ -50,8 +50,8 @@ public static class PlanningCollision
         ICollisionChecker? checker,
         bool includeAttachedBodies = false)
     {
-        // No obstacles → nothing to endpoint-check (attached-only empty scenes still trip SelfCollisionFree).
-        if (checker is null || !SceneHasObstacles(scene))
+        // A payload can hit the arm or another payload even when the scene is empty.
+        if (checker is null || (!includeAttachedBodies && !SceneHasObstacles(scene)))
             return null;
         scene ??= new CollisionScene();
 

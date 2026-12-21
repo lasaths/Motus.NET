@@ -8,6 +8,53 @@ namespace Motus.Core.Tests;
 public class PlanningContextTests
 {
     [Fact]
+    public void AttachmentWindow_DetachIsExclusiveAndUnreleasedPayloadStaysOnTool()
+    {
+        var parts = new[] { new AttachedBody("part", Frame.Identity, CollisionObject.Sphere("part", Frame.Identity, .01)) };
+        var span = new AttachTimeSpan(1, 2, parts, Frame.Identity);
+        Assert.False(span.IsHeldAt(.999));
+        Assert.True(span.IsHeldAt(1));
+        Assert.False(span.IsHeldAt(2));
+        Assert.False(span.IsHeldAt(double.NaN));
+        Assert.True(new AttachTimeSpan(1, 2, parts).IsHeldAt(2));
+    }
+
+    [Fact]
+    public void AttachedPair_IsCheckedEvenAfterLastObstacleIsPickedUp()
+    {
+        var preset = PresetLoader.LoadByModelName("UR5e");
+        var fk = KinematicsResolver.CreateFkSolver(preset);
+        AttachedBody Body(string name) => new(name, Frame.Identity, CollisionObject.Sphere(name, Frame.Identity, .02));
+        var bodies = new[] { Body("a"), Body("b") };
+        var checker = new AttachAwareCollisionChecker(new SphereCollisionChecker(preset), fk,
+            preset.BaseFrame, preset.ToolFrame, bodies);
+        var q = new JointState(new double[6]);
+        var empty = new CollisionScene();
+        Assert.False(checker.IsCollisionFree(q, empty));
+        Assert.False(checker.SegmentCollisionFree(q, q, empty, .02));
+        Assert.NotNull(PlanningCollision.ValidateEndpoints(q, q, empty, checker, includeAttachedBodies: true));
+        var permitted = new CollisionScene(allowedPairs: new[] { (CollisionBodies.Attached("a"), CollisionBodies.Attached("b")) });
+        Assert.True(checker.IsCollisionFree(q, permitted));
+    }
+
+    [Fact]
+    public void IndustrialProgram_ChecksPayloadAgainstLinksWhenSceneBecomesEmpty()
+    {
+        var preset = PresetLoader.LoadByModelName("UR5e");
+        var q = new JointState(new double[6]);
+        var link = new LinkCollisionGeometry(0, "base", CollisionObject.Sphere("base-shape", Frame.Identity, 2));
+        var robot = new RobotModel(preset, new RobotCollisionModel(new[] { link }));
+        var part = CollisionObject.Sphere("part", Frame.Identity, .01);
+        var body = new AttachedBody("part", Frame.Identity, part);
+        var result = new IndustrialMotionPlanner(preset).Plan(new MotionProgramRequest(robot, q,
+            new MotionSegment[] { new WaitSegment(.1) }, new PlanningOptions {
+                CollisionScene = new CollisionScene(), AttachedBodies = new[] { body }
+            }));
+        Assert.False(result.Success);
+        Assert.Contains(result.Messages, m => m.Code == PlanningMessageCodes.EndpointCollision);
+    }
+
+    [Fact]
     public void Attach_HidesSceneObstacle()
     {
         var preset = PresetLoader.LoadByModelName("UR5e");

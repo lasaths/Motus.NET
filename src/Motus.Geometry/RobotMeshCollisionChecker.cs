@@ -155,7 +155,7 @@ public sealed class RobotMeshCollisionChecker : ICollisionChecker, ICollisionCon
         {
             var free = _fallback.IsCollisionFree(state, scene);
             if (!free && sink is not null) sink.Add(new CollisionContact("robot", "scene", CollisionContactKind.Scene));
-            return free;
+            return free && (_attached.Count == 0 || PayloadFree(state, scene));
         }
 
         EnsureBvhCache(scene);
@@ -350,10 +350,19 @@ public sealed class RobotMeshCollisionChecker : ICollisionChecker, ICollisionCon
         return clear;
     }
 
+    internal bool PayloadFree(JointState state, CollisionScene scene)
+    {
+        EnsureBvhCache(scene);
+        var mats = EnsureLinkMats(state.Positions.Length);
+        _fk.ComputeLinkTransformsInto(state.Positions, mats);
+        return AttachedBodiesCollisionFree(state, scene, mats, null, 0);
+    }
+
     private bool AttachedBodiesCollisionFree(
         JointState state, CollisionScene scene, double[][] linkMats, List<CollisionContact>? sink, int max)
     {
         if (_attachEntries.Count == 0) return true;
+        if (!AttachAwareCollisionChecker.PairsFree(_attached, scene, _meshBvhCache, _scratch, sink)) return false;
         var clear = true;
 
         var tcpM = _fk.ComputeTcpTransform(state.Positions, _base.Frame, _tool.Frame);
@@ -365,7 +374,8 @@ public sealed class RobotMeshCollisionChecker : ICollisionChecker, ICollisionCon
 
             foreach (var obj in scene.Objects)
             {
-                if (scene.IsPairAllowed(entry.Geometry.Name, obj.Name)) continue;
+                if (scene.IsPairAllowed(entry.Geometry.Name, obj.Name) ||
+                    scene.IsPairAllowed(CollisionBodies.Attached(body.Name), obj.Name)) continue;
                 if (Apart(entry.Geometry, attWorldM, obj)) continue;
                 if (!CollisionGeometry.EnvelopeMayHit(entry.Geometry, attWorldM, entry.EnvelopeRadius, obj, _meshBvhCache, _scratch))
                     continue;
@@ -381,8 +391,10 @@ public sealed class RobotMeshCollisionChecker : ICollisionChecker, ICollisionCon
             foreach (var link in _links)
             {
                 if (link.LinkIndex < 0 || link.LinkIndex >= linkMats.Length) continue;
-                if (scene.IsPairAllowed(entry.Geometry.Name, CollisionBodies.RobotLink(link.LinkIndex))) continue;
-                if (scene.IsPairAllowed(entry.Geometry.Name, link.Geometry.Name)) continue;
+                if (scene.IsPairAllowed(entry.Geometry.Name, CollisionBodies.RobotLink(link.LinkIndex)) ||
+                    scene.IsPairAllowed(CollisionBodies.Attached(body.Name), CollisionBodies.RobotLink(link.LinkIndex))) continue;
+                if (scene.IsPairAllowed(entry.Geometry.Name, link.Geometry.Name) ||
+                    scene.IsPairAllowed(CollisionBodies.Attached(body.Name), link.Geometry.Name)) continue;
                 var linkMat = Transforms.Multiply(_baseM, linkMats[link.LinkIndex]);
 
                 // The mesh pair routine already checks its posed AABBs. Mesh-local

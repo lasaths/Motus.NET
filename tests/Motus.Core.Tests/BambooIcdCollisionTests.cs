@@ -49,6 +49,13 @@ public class BambooIcdCollisionTests
         var q = new[] { q1, q2, q3, q4, q5 };
         var drawn = BambooIcdMotion.FkJaw(q);
         var jaw = Cell.JawViewer(q);
+        var display = System.Text.Json.JsonSerializer.SerializeToElement(Cell.DisplayPose(q, 24, 40));
+        var tip = display.GetProperty("links").GetProperty("tool0");
+        Assert.Equal(jaw.X, tip[3].GetDouble(), 9);
+        Assert.Equal(jaw.Y, tip[7].GetDouble(), 9);
+        Assert.Equal(jaw.Z, tip[11].GetDouble(), 9);
+        Assert.Equal(BambooIcdCell.PlateShift(24), display.GetProperty("left").GetDouble(), 12);
+        Assert.Equal(BambooIcdCell.PlateShift(40), display.GetProperty("right").GetDouble(), 12);
         Assert.Equal(drawn.Pos[0], jaw.X, 9);
         Assert.Equal(drawn.Pos[1], jaw.Y, 9);
         Assert.Equal(drawn.Pos[2], jaw.Z, 9);

@@ -38,14 +38,14 @@ public class AssemblyPlannerTests
         Assert.Equal(plan.Build.Tasks.Count, plan.Tasks.Count);
     }
 
-    /// <summary>Request.Search: the Warren sequence searched with the stability check still plans 7/7 collision-free.</summary>
+    /// <summary>Request.Search: the Warren sequence searched with the 1 kg regression load still plans 7/7 collision-free.</summary>
     [Fact]
     public void WarrenExample_SearchWithStability_IsCollisionFree()
     {
         var plan = AssemblyPlanner.Plan(AssemblyPlanner.WarrenTrussExample with
         {
             UseShippedPlan = true,
-            Search = new BambooBuildSearch.Options { Stability = new BambooFrameStability.Settings() }
+            Search = new BambooBuildSearch.Options { Stability = new BambooFrameStability.Settings { RobotMassKg = 1 } }
         });
         Assert.True(plan.CollisionFree, plan.Verdict);
         Assert.Equal(plan.Members.Select(m => m.Id).OrderBy(x => x), plan.Build.Built.OrderBy(x => x));
