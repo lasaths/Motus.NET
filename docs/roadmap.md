@@ -201,8 +201,9 @@ Opt-in steps on the bamboo build search; the defaults keep the shipped Warren pl
 - [x] 3x3 gridshell dome example: 24/24 with one stock spot for each cane, fresh replay and 2 mm scan clean (`MOTUS_DOME_BUILD=1`; seed 11, Linux x64 only)
 - [x] Architecture deepening (no behaviour change): one move runner for search and replay, one planner cell state, frontier ranking out of the search loop, one clamp-site grid
 
-- [ ] Deformation-aware assembly (ADR 0003 and ADR 0004, opt-in, core only, on `feat/deformation-aware-assembly`): linear frame with reactions and deformed frames, URDF `<inertial>` masses, one attachment or several grips with stiffness-based load sharing, end releases and springs, support springs, stress indicator, staged assembly, sampled path validation, a structural feasibility decorator for the planners, and a linear buckling estimate. PyNite reference cases.
-  - Next: measured connection stiffness; a sparse solver for larger models; a cached grip compliance; Grasshopper components after review.
+- [x] Experimental structural baseline on master. See [analysis and assumptions](structural-analysis.md) and [implementation coverage](structures/limitations.md) for staging, grip sharing, sparse static analysis, stability checks, section studies and reference cases.
+- [ ] [Separate structural analysis and assembly planning](structural-development-roadmap.md#architecture-and-migration) under the target names `Motus.Structures` and `Motus.Assembly`. Keep `Motus.Construction` compatible while establishing the boundaries and testing whether independent packages are warranted.
+- [ ] [Structural development roadmap](structural-development-roadmap.md) — reproduce the reference evidence, couple physical deformation to motion and clearance, then validate the assembly sequence. Follow the [structural TODOs](structural-todos.md) for the current Warren support optimisation work on #119. Rigid segment certification does not extend automatically to deforming geometry.
 
 ### Next steps
 
