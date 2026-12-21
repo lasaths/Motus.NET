@@ -18,10 +18,10 @@ namespace Motus.Construction;
 /// compressive prop reaction and Fy &lt; 0 is a downward tensile/uplift reaction where a compression-only prop lifts off.
 /// </para>
 /// <para>
-/// Engineering limits (stress, shear, buckling, span divisor) are evaluated on the bilateral coupled pass only.
-/// Compression-only models re-solve each sample with <c>SolveUnilateralCached</c> on the same stage frame and loads
-/// (a reconstructed active-set solve, not an incremental history); they report displacement, reactions and lift-off
-/// but do not re-check engineering limits after lift-off.
+/// Engineering limits (stress, shear, buckling, span divisor, second-order drift) are evaluated on the bilateral
+/// coupled solution when <see cref="CompressionModel.BilateralAllAxes"/> is selected, and on the post-lift-off
+/// unilateral active-set solution from <c>SolveUnilateralCached</c> when a compression-only model is active
+/// (a reconstructed active-set solve on the same stage frame and loads, not an incremental history).
 /// </para>
 /// <para>
 /// Screening only, not a physical brace design. Not checked: brace geometry and collision clearance, attachment and
@@ -500,6 +500,8 @@ public static class TemporarySupportOptimiser
             MaxShearPa = s.MaxShearPa,
             CheckSecondOrderDrift = s.CheckSecondOrderDrift
         };
+        var couplingOnly = new CouplingOptions { MaxTranslationM = null };
+        var checkedSelfWeightFrames = new HashSet<PreparedFrame>();
 
         void CheckReactivation(PreparedFrame? f, int currentPlacementIdx)
         {
@@ -586,9 +588,23 @@ public static class TemporarySupportOptimiser
             maxForceRes = Math.Max(maxForceRes, eqA.ForceResidualNormN);
             maxMomentRes = Math.Max(maxMomentRes, eqA.MomentResidualNormNm);
 
-            var diag = new List<string>();
-            if (!StructureMountedRobot.CheckLimits(after.SelfWeight!, engineeringLimits, diag) && otherLimitFailure is null)
-                otherLimitFailure = $"{id} self-weight: {string.Join("; ", diag)}";
+            if (compressionModel != CompressionModel.BilateralAllAxes)
+            {
+                var afterUni = SolveUnilateralCached(after, Array.Empty<MemberWrench>(), graph.Anchors, compressionModel, uniCache, out _, out var afterUniErr);
+                if (afterUni is null) { fatalError = $"placement {id} unilateral self-weight: {afterUniErr}"; break; }
+                if (otherLimitFailure is null && checkedSelfWeightFrames.Add(afterUni.Frame))
+                {
+                    var diag = new List<string>();
+                    if (!StructureMountedRobot.CheckLimits(afterUni, engineeringLimits, diag))
+                        otherLimitFailure = $"{id} self-weight (unilateral): {string.Join("; ", diag)}";
+                }
+            }
+            else if (otherLimitFailure is null)
+            {
+                var diag = new List<string>();
+                if (!StructureMountedRobot.CheckLimits(after.SelfWeight!, engineeringLimits, diag))
+                    otherLimitFailure = $"{id} self-weight: {string.Join("; ", diag)}";
+            }
 
             var active = before;
             BambooBuildSearch.SamplePeak? peak = null;
@@ -639,7 +655,10 @@ public static class TemporarySupportOptimiser
 
                     if (mount is not null)
                     {
-                        var eval = StructureMountedRobot.Evaluate(frame!, body, sm.Masses, Array.Empty<double>(), mount, engineeringLimits);
+                        var evalOptions = compressionModel == CompressionModel.BilateralAllAxes
+                            ? engineeringLimits
+                            : couplingOnly;
+                        var eval = StructureMountedRobot.Evaluate(frame!, body, sm.Masses, Array.Empty<double>(), mount, evalOptions);
                         if (eval.Solution is null) { fatalError = $"{key.Label} on {on}: {string.Join("; ", eval.Diagnostics)}"; break; }
                         if (!eval.WithinLimits && otherLimitFailure is null)
                             otherLimitFailure = $"{key.Label} on {on}: {string.Join("; ", eval.Diagnostics)}";
@@ -651,6 +670,12 @@ public static class TemporarySupportOptimiser
                             var uni = SolveUnilateralCached(frame!, externalWrenches, graph.Anchors, compressionModel, uniCache, out liftedNodes, out var uniErr);
                             if (uni is null) { fatalError = $"{key.Label} unilateral: {uniErr}"; break; }
                             sol = uni;
+                            if (otherLimitFailure is null)
+                            {
+                                var uniDiag = new List<string>();
+                                if (!StructureMountedRobot.CheckLimits(sol, engineeringLimits, uniDiag))
+                                    otherLimitFailure = $"{key.Label} on {on} (unilateral): {string.Join("; ", uniDiag)}";
+                            }
                         }
                         else if (verifyEverySampleEquilibrium)
                         {
@@ -662,6 +687,12 @@ public static class TemporarySupportOptimiser
                         var uni = SolveUnilateralCached(frame!, Array.Empty<MemberWrench>(), graph.Anchors, compressionModel, uniCache, out liftedNodes, out var uniErr);
                         if (uni is null) { fatalError = $"{key.Label} unilateral self-weight: {uniErr}"; break; }
                         sol = uni;
+                        if (otherLimitFailure is null && checkedSelfWeightFrames.Add(sol.Frame))
+                        {
+                            var uniDiag = new List<string>();
+                            if (!StructureMountedRobot.CheckLimits(sol, engineeringLimits, uniDiag))
+                                otherLimitFailure = $"{key.Label} unilateral self-weight: {string.Join("; ", uniDiag)}";
+                        }
                     }
 
                     if (sol is not null)

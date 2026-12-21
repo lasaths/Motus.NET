@@ -311,4 +311,67 @@ public class TemporarySupportOptimisationReferenceTests(ITestOutputHelper output
                 }, new JsonSerializerOptions { WriteIndented = true }));
         }
     }
+
+    [Fact]
+    public void UnilateralLiftOff_RechecksEngineeringLimits_AndCatchesPostLiftOffViolation()
+    {
+        var (graph, build, baseLimits) = LoadWarren();
+        var motion = TemporarySupportOptimiser.PreparedMotion.Prepare(build, baseLimits);
+        var sups3 = new[] { "M", "T1", "T2" }
+            .Select(n => new BambooFrameStability.TemporaryJointSupport(n, 1e6))
+            .ToArray();
+
+        // Generous 50 mm displacement screen with 110 MPa stress limit: passes bilaterally,
+        // but post-lift-off active-set solve under VerticalCompressionOnly exceeds 110 MPa on MT2.
+        var postLiftOffSettings = baseLimits with
+        {
+            TemporarySupports = sups3,
+            JointBraceNPerM = 0,
+            MaxDeflectionM = 0.05,
+            MaxStressPa = 110e6,
+        };
+        var defaultUnilateralSettings = baseLimits with
+        {
+            TemporarySupports = sups3,
+            JointBraceNPerM = 0,
+        };
+
+        var tasks = new (BambooFrameStability.Settings Settings, TemporarySupportOptimiser.CompressionModel Model)[]
+        {
+            (postLiftOffSettings, TemporarySupportOptimiser.CompressionModel.BilateralAllAxes),
+            (postLiftOffSettings, TemporarySupportOptimiser.CompressionModel.VerticalCompressionOnly),
+            (defaultUnilateralSettings, TemporarySupportOptimiser.CompressionModel.UnilateralYWithLateralGuides),
+        };
+        var evals = new TemporarySupportOptimiser.MotionEvaluation[tasks.Length];
+        Parallel.For(0, tasks.Length, i =>
+        {
+            evals[i] = TemporarySupportOptimiser.EvaluateMotion(
+                graph, motion, tasks[i].Settings, tasks[i].Model, collectAllSamples: false, verifyEverySampleEquilibrium: false);
+        });
+
+        var bilateral = evals[0];
+        var vertOnly = evals[1];
+        var uniYLat = evals[2];
+
+        // Bilateral passes both displacement and engineering limits at 110 MPa.
+        Assert.True(bilateral.Resolved);
+        Assert.True(bilateral.PassesDisplacementScreen);
+        Assert.True(bilateral.PassesEngineeringLimits);
+        Assert.Null(bilateral.OtherLimitFailureNote);
+
+        // Post-lift-off re-check catches the > 110 MPa stress violation even when displacement passes 50 mm.
+        Assert.True(vertOnly.Resolved);
+        Assert.True(vertOnly.PassesDisplacementScreen);
+        Assert.False(vertOnly.PassesEngineeringLimits);
+        Assert.NotNull(vertOnly.OtherLimitFailureNote);
+        Assert.Contains("(unilateral)", vertOnly.OtherLimitFailureNote);
+        Assert.Contains("110.000 MPa", vertOnly.OtherLimitFailureNote);
+
+        // UnilateralYWithLateralGuides also re-checks engineering limits on the unilateral active-set solution.
+        Assert.True(uniYLat.Resolved);
+        Assert.True(uniYLat.PassesDisplacementScreen);
+        Assert.False(uniYLat.PassesEngineeringLimits);
+        Assert.NotNull(uniYLat.OtherLimitFailureNote);
+        Assert.Contains("(unilateral)", uniYLat.OtherLimitFailureNote);
+    }
 }

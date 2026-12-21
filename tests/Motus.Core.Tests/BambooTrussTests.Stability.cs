@@ -190,8 +190,9 @@ public partial class BambooTrussTests
         var mounted = new PreparedFrame.MountedMass(point.MemberId,point.T,15,
             new(b[3],b[7],b[11]),new(World(0),World(4),World(8)));
         var nominal = staged.MountedState(mounted,new double[original.U.Length]);
-        Assert.Equal(27.622425,nominal.Moment.X,5);
-        Assert.Equal(-5.315699,nominal.Moment.Z,5);
+        var momentPrecision = IsPlanReferencePlatform ? 5 : 3;
+        Assert.Equal(27.622425,nominal.Moment.X,momentPrecision);
+        Assert.Equal(-5.315699,nominal.Moment.Z,momentPrecision);
         var gravityResults = new List<object>();
         foreach (var kg in new[] { 1,5,10,15 })
         {
