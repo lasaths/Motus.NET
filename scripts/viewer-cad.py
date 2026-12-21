@@ -1,5 +1,6 @@
 """Build the static UR10e viewer assets from the pinned Motus robot bundle."""
 from pathlib import Path
+import argparse
 import json
 import subprocess
 import tempfile
@@ -75,12 +76,43 @@ def bake(folder, urdf):
     return inset
 
 
+parser = argparse.ArgumentParser()
+parser.add_argument("--steel-reference", action="store_true", help="Run the separate IPE 100 envelope experiment")
+parser.add_argument("--reactions", type=Path, help="Write the steel experiment reaction history to CSV")
+args = parser.parse_args()
+if args.reactions and not args.steel_reference:
+    parser.error("--reactions requires --steel-reference")
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)
+    if args.steel_reference:
+        OUT = folder / "steel"
     OUT.mkdir(parents=True, exist_ok=True)
     urdf = fetch(folder, "ur10e_robotiq.urdf")
     with ThreadPoolExecutor(6) as pool:
         list(pool.map(lambda mesh: fetch(folder, mesh.attrib["filename"]), ET.parse(urdf).iter("mesh")))
     inset = bake(folder, urdf)
     subprocess.run(["dotnet", "run", "--project", ROOT / "tools/ViewerPlan",
-                    "-c", "Release", "--", urdf, OUT / "cycle.json", str(inset)], check=True)
+                    "-c", "Release", "--", urdf, OUT / "cycle.json", str(inset),
+                    *(["--steel-reference"] if args.steel_reference else [])], check=True)
+    if args.steel_reference:
+        cycle = json.loads((OUT / "cycle.json").read_text())
+        held = [f for f in cycle["Frames"] if f["Held"]]
+        # Attach ownership ends after the stationary SET that opens the jaws.
+        # A payload may lose jaw contact only when supported at the destination.
+        moving = [f for f in held if f["Phase"] in ("Lift", "Transfer", "Lower")]
+        opening = [f for f in held if f["Phase"] == "Release"]
+        if not moving or not opening or any(f["GapMm"] != 55 for f in held if f["Phase"] != "Release"):
+            raise ValueError("Missing or inconsistent IPE carry samples")
+        errors = [np.linalg.norm(np.asarray(f["Block"]) - [.72, .38, .1]) for f in opening]
+        if not np.all(np.isfinite(errors)) or max(errors) > .001:
+            raise ValueError(f"Gripper opening away from destination, centre error {max(errors)} m")
+        gaps = [f["GapMm"] for f in opening]
+        if gaps != sorted(gaps) or min(gaps) < 55 or max(gaps) > 83 or max(gaps) == min(gaps):
+            raise ValueError("Invalid jaw travel at release")
+        print(f"Verified {len(moving)} moving samples at 55 mm and {len(opening)} opening samples, "
+              f"worst FK centre error {max(errors):.8g} m")
+        subprocess.run(["python3", ROOT / "tools/structures/steel_seating.py",
+                        OUT / "cycle.json", OUT / "cycle.audit.json"], check=True)
+        subprocess.run(["dotnet", "run", "--project", ROOT / "tools/SteelTransfer", "-c", "Release", "--",
+                        ROOT / "tools/video/deformation/harness/ur10e_mass.urdf", OUT / "cycle.audit.json",
+                        args.reactions or (OUT / "reactions.csv")], check=True)

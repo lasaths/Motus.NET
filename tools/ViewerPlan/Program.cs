@@ -3,6 +3,9 @@ using Motus.Core;
 using Motus.Geometry;
 using Motus.Presets;
 
+// The steel experiment writes to a separate output directory. Default viewer inputs stay unchanged.
+var steel = args.Length == 4 && args[3] == "--steel-reference";
+if (args.Length != 3 && !steel) throw new ArgumentException("Expected URDF, output, pad inset and optional --steel-reference");
 var ur = UrdfRobotLoader.Load(args[0]);
 var links = ur.CollisionModel?.Links ?? throw new InvalidDataException("Missing arm collision meshes");
 if (links.Count != 6) throw new InvalidDataException("Incomplete UR10e collision geometry");
@@ -12,15 +15,18 @@ var robot = new RobotModel(ur.Preset, new RobotCollisionModel(links, tool), ur.J
 var start = new JointState(new double[] {
     -.70119853432, -1.37730962976, 1.59854280480, -1.79202950184, -Math.PI/2, -.70119853432
 });
-CartesianPose Target(double y) => new(new Frame(.72, y, .26, 0, -Math.Sqrt(.5), Math.Sqrt(.5), 0));
+CartesianPose Target(double y) => new(new Frame(.72, y, steel ? .275 : .26, 0, -Math.Sqrt(.5), Math.Sqrt(.5), 0));
 CollisionObject Station(string name, double y) =>
     CollisionObject.Box(name, new Frame(.72, y, .025), .13, .13, .025);
-var block = CollisionObject.Box("block", new Frame(.72, -.38, .0925), .03, .03, .0425);
+// Tool X closes along world Y. The IPE envelope is 600 x 55 x 100 mm in XYZ.
+var block = steel
+    ? CollisionObject.Box("block", new Frame(.72, -.38, .100), .300, .0275, .050)
+    : CollisionObject.Box("block", new Frame(.72, -.38, .0925), .03, .03, .0425);
 var scene = new CollisionScene(new[] { block, Station("source", -.38), Station("destination", .38) },
     new[] { (CollisionBodies.Attached("block"), "source"), (CollisionBodies.Attached("block"), "destination") });
 EndEffectorState Width(double metres) => new(new Dictionary<string, double> { ["width"] = metres });
 var open = Width(.083);
-var program = PickPlaceCycle.Expand(Target(-.38), Target(.38), .28, open, Width(.060), block,
+var program = PickPlaceCycle.Expand(Target(-.38), Target(.38), .28, open, Width(steel ? .055 : .060), block,
     setDurationSeconds: 1.2, options: new PickPlaceOptions { TouchBodies = new[] { "gripper" } });
 var result = new IndustrialMotionPlanner(ur.Preset, ur.Chain).Plan(
     new MotionProgramRequest(robot, start, program, new PlanningOptions {
@@ -31,6 +37,14 @@ if (!result.Success) throw new InvalidOperationException(string.Join("; ", resul
 var path = result.Trajectory!;
 var span = path.AttachSpans.Single();
 var release = span.ReleaseWorldPose ?? throw new InvalidDataException("Missing release pose");
+if (steel)
+{
+    var expected = new[] { .72, .38, .1 };
+    var actual = new[] { release.X, release.Y, release.Z };
+    var error = Math.Sqrt(actual.Zip(expected, (x, y) => (x - y) * (x - y)).Sum());
+    if (!double.IsFinite(error) || error > 0.001) throw new InvalidDataException($"Release centre error {error:G8} m");
+    Console.WriteLine($"IPE 100: {path.Points.Count} planned points, release centre error {error:G8} m");
+}
 var points = path.Points.Select(p => new {
     Time = p.TimeSeconds, Q = p.JointState.Positions, Segment = p.SegmentIndex ?? 0,
     Width = p.ToolState?.GetValueOrDefault("width") ?? .083
@@ -64,6 +78,7 @@ double Pose(double angle)
 var offset = Transforms.Multiply(Transforms.Inverse(Transforms.FromFrame(Target(-.38).Tcp)),
     Transforms.FromFrame(block.Pose));
 var frames = new List<object>();
+var audit = new List<object>();
 string[] phases = { "Hover", "Approach", "Close jaws", "Attach", "Lift", "Transfer",
                     "Lower", "Release", "Detach", "Retract" };
 var transfer = points.Where(p => p.Segment == 5).ToArray();
@@ -94,6 +109,13 @@ for (int i = 0; i < points.Length; i++)
         var tcp = sample[toolIndex];
         var part = held ? Transforms.ToFrame(Transforms.Multiply(tcp, offset))
             : time < span.StartSeconds ? block.Pose : release;
+        if (steel)
+        {
+            // The destination takes gravity at the start of jaw opening, before logical detach.
+            var owner = time < span.StartSeconds ? "source" : held && b.Segment < 7 ? "arm" : "destination";
+            audit.Add(new { Time = time, Owner = owner, Q = joints.Take(6).ToArray(),
+                Links = sample.Select(m => (double[])m.Clone()).ToArray(), Block = new[] { part.X, part.Y, part.Z } });
+        }
         frames.Add(new {
             Time = time, Links = sample.Select(m => m.Select(x => (float)x).ToArray()).ToArray(),
             Block = new[] { part.X, part.Y, part.Z }, Held = held, GapMm = (int)Math.Round(gap*1000),
@@ -101,6 +123,10 @@ for (int i = 0; i < points.Length; i++)
         });
     }
 }
+if (steel)
+    File.WriteAllText(Path.ChangeExtension(args[1], ".audit.json"), JsonSerializer.Serialize(new {
+        Frames = audit, Names = names, Joints = ur.JointNames, ToolToPayload = offset
+    }));
 File.WriteAllText(args[1], JsonSerializer.Serialize(new {
     Boxes = scene.Objects.Select(o => new {
         Name = o.Name, Size = new[] { 2*o.ExtentX, 2*o.ExtentY, 2*o.ExtentZ },
