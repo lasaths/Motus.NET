@@ -1,7 +1,7 @@
 namespace Motus.Construction.Structures;
 
 /// <summary>One elastic restraint to ground in a global translation or rotation.</summary>
-internal sealed record TemporarySpring(string NodeId, FrameDofs Axis, double Stiffness, double Rest)
+public sealed record TemporarySpring(string NodeId, FrameDofs Axis, double Stiffness, double Rest)
 {
     internal int Index => Axis switch
     {
@@ -10,20 +10,20 @@ internal sealed record TemporarySpring(string NodeId, FrameDofs Axis, double Sti
         _ => throw new ArgumentException("Select one spring axis", nameof(Axis))
     };
 
-    internal static TemporarySpring Install(FrameSolution state, string node, FrameDofs axis, double stiffness)
+    public static TemporarySpring Install(FrameSolution state, string node, FrameDofs axis, double stiffness)
     {
         var spring = new TemporarySpring(node, axis, stiffness, 0);
         return spring with { Rest = state.U[6 * state.Frame.NodeIndex(node) + spring.Index] };
     }
 
-    internal double Reaction(FrameSolution state) =>
+    public double Reaction(FrameSolution state) =>
         Stiffness * (Rest - state.U[6 * state.Frame.NodeIndex(NodeId) + Index]);
 }
 
 public sealed partial class PreparedFrame
 {
     // Rebuild from the permanent model and complete current load set at each event.
-    internal static FrameSolution SolveWithTemporarySupports(FrameModel permanent,
+    public static FrameSolution SolveWithTemporarySupports(FrameModel permanent,
         IReadOnlyList<MemberWrench> loads, params TemporarySpring[] active)
     {
         var supports = permanent.Supports.ToList();

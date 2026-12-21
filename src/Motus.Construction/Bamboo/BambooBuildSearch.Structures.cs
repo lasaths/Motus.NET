@@ -69,8 +69,9 @@ public static partial class BambooBuildSearch
             new BambooStructureGraph.Node(tip, end.X, end.Y, end.Z, false, null)), graph.Edges.Append(edge));
         var active = placed.Append(relay.Id).ToArray();
         var model = BambooFrameStability.Model(augmented, active.Select(augmented.EdgeOf).ToArray(), settings);
-        var staged = StagedFrame.Prepare(model, active.Select(name => new AssemblyStage(name, new[] { name })).ToArray());
-        return staged.Status == FrameStatus.Success ? staged.Stage(placed.Count) : PreparedFrame.Prepare(model);
+        var (stages, _, afterIndex) = BambooFrameStability.BuildStages(placed, relay.Id, settings);
+        var staged = StagedFrame.Prepare(model, stages);
+        return staged.Status == FrameStatus.Success ? staged.Stage(afterIndex) : PreparedFrame.Prepare(model);
     }
 
     internal static GripLoad ClampWrench(string on, double[] pose, IReadOnlyList<LinkMass> masses)
@@ -106,11 +107,11 @@ public static partial class BambooBuildSearch
         var payload = id is null ? 0 : s.MassPerMetre * BambooTrussLayout.LengthOf(id);
         var installed = id is null ? placed : placed.Append(id).ToList();
         var model = BambooFrameStability.Model(graph, installed.Select(graph.EdgeOf).ToArray(), s);
-        var stages = installed.Select(name => new AssemblyStage(name, new[] { name })).ToArray();
+        var (stages, beforeIndex, afterIndex) = BambooFrameStability.BuildStages(placed, id, s);
         var staged = stages.Length == 0 ? null : StagedFrame.Prepare(model, stages);
         if (staged is not null && staged.Status != FrameStatus.Success) return staged.Note;
-        var after = staged?.Stage(installed.Count - 1);
-        var before = placed.Count == 0 ? null : id is null ? after : staged!.Stage(placed.Count - 1);
+        var after = staged is null ? null : staged.Stage(afterIndex);
+        var before = beforeIndex < 0 ? null : id is null ? after : staged!.Stage(beforeIndex);
         var limits = new CouplingOptions { SpanDivisor = s.SpanDivisor, MaxStressPa = s.MaxStressPa, MaxTranslationM = s.MaxDeflectionM,
             MinBucklingFactor = s.MinBucklingFactor, MaxShearPa = s.MaxShearPa, CheckSecondOrderDrift = s.CheckSecondOrderDrift };
         var body = new TreeForwardKinematics(new KinematicTree("body", new[] { new KinematicLink("body") },

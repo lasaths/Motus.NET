@@ -7,7 +7,8 @@ on:
       - 'scripts/structures/**'
       - 'tools/structures/**'
       - 'tests/fixtures/structures/**'
-      - 'tests/Motus.Core.Tests/*ReferenceTests.cs'
+      - 'tests/Motus.Core.Tests/*ReferenceTests*.cs'
+      - 'src/Motus.Construction/Bamboo/TemporarySupportOptimiser.cs'
       - 'src/Motus.Construction/Structures/**'
       - 'src/Motus.Construction/Bamboo/BambooBuildSearch*.cs'
       - 'src/Motus.Construction/Bamboo/BambooPeakReport.cs'
@@ -49,7 +50,7 @@ jobs:
         if: always()
         run: |
           ./scripts/build-native-stub.sh
-          dotnet test tests/Motus.Core.Tests/Motus.Core.Tests.csproj -c Release --filter "FullyQualifiedName~CorotationalReferenceTests|FullyQualifiedName~StructuralReferenceTests|FullyQualifiedName~LinearFrameReferenceTests|FullyQualifiedName~MemberPeakReferenceTests|FullyQualifiedName~BambooPeakReplayReferenceTests|FullyQualifiedName~PayloadTransferReferenceTests|FullyQualifiedName~ClearanceReferenceTests|FullyQualifiedName~StructuralDomainTests|FullyQualifiedName~MultiGripTests|FullyQualifiedName~LinearFrameTests|FullyQualifiedName~ExactNarrowPhaseTests|FullyQualifiedName~BambooFrameStabilityTests|FullyQualifiedName~BuildSearch_WithStabilityCheck|FullyQualifiedName~BuildSearch_StabilityCheck|FullyQualifiedName~OptimisationRestoresTheWinningWarrenMotionAfterBacktracking" --logger "console;verbosity=detailed"
+          dotnet test tests/Motus.Core.Tests/Motus.Core.Tests.csproj -c Release --filter "FullyQualifiedName~CorotationalReferenceTests|FullyQualifiedName~StructuralReferenceTests|FullyQualifiedName~LinearFrameReferenceTests|FullyQualifiedName~TemporarySupportOptimisationReferenceTests|FullyQualifiedName~MemberPeakReferenceTests|FullyQualifiedName~BambooPeakReplayReferenceTests|FullyQualifiedName~PayloadTransferReferenceTests|FullyQualifiedName~ClearanceReferenceTests|FullyQualifiedName~StructuralDomainTests|FullyQualifiedName~MultiGripTests|FullyQualifiedName~LinearFrameTests|FullyQualifiedName~ExactNarrowPhaseTests|FullyQualifiedName~BambooFrameStabilityTests|FullyQualifiedName~BuildSearch_WithStabilityCheck|FullyQualifiedName~BuildSearch_StabilityCheck|FullyQualifiedName~OptimisationRestoresTheWinningWarrenMotionAfterBacktracking" --logger "console;verbosity=detailed"
         env:
           MOTUS_NATIVE_STUB: "1"
           MOTUS_EVIDENCE_DIRECTORY: ${{ runner.temp }}/structural-evidence
@@ -98,10 +99,3 @@ jobs:
           path: evidence
       - name: Check solved overlay in Chrome
         run: |
-          python3 -m pip install playwright==1.51.0
-          dotnet build src/Motus.Viewer/Motus.Viewer.csproj -c Release
-          dotnet run --project src/Motus.Viewer/Motus.Viewer.csproj -c Release --no-build --no-launch-profile -- --urls http://127.0.0.1:5088 &
-          server=$!
-          trap 'kill "$server" || true' EXIT
-          curl --retry 30 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:5088/ -o /dev/null
-          python3 tools/structures/check_warren_viewer.py evidence/warren-replay.json

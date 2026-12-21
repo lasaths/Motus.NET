@@ -18,6 +18,15 @@ public static class BambooFrameStability
     const double Gravity = 9.81;
 
 
+    /// <summary>
+    /// Temporary bilateral translational support at a permanent non-anchor joint from first appearance until optional release.
+    /// Parked free tips and permanent anchors are never braced by this entry.
+    /// </summary>
+    public sealed record TemporaryJointSupport(
+        string NodeId,
+        double StiffnessNPerM,
+        string? ReleaseAfterPlacement = null);
+
     public sealed record Settings
     {
         /// <summary>Retain the solved first-order field for rendering each accepted stage peak.
@@ -55,7 +64,11 @@ public static class BambooFrameStability
         /// <summary>Beam elements per member.</summary>
         public int ElementsPerMember { get; init; } = 8;
 
-        internal double JointBraceNPerM { get; init; }
+        /// <summary>Optional temporary joint supports applied from first appearance until optional placement-boundary release. Null = unbraced default.</summary>
+        public IReadOnlyList<TemporaryJointSupport>? TemporarySupports { get; init; }
+
+        /// <summary>Optional uniform translational spring stiffness (N/m) applied to all permanent non-anchor joints when <see cref="TemporarySupports"/> is null. Default 0 = unbraced.</summary>
+        public double JointBraceNPerM { get; init; }
 
         internal Settings Validate()
         {
@@ -78,6 +91,19 @@ public static class BambooFrameStability
             StructuralInputs.Limit(MaxStressPa, nameof(MaxStressPa), true);
             if (!(RankPerMetre >= 0) || !double.IsFinite(RankPerMetre)) throw new ArgumentOutOfRangeException(nameof(RankPerMetre));
             if (ElementsPerMember is < 1 or > 64) throw new ArgumentOutOfRangeException(nameof(ElementsPerMember));
+            if (TemporarySupports is not null)
+            {
+                var seenNodes = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var sup in TemporarySupports)
+                {
+                    if (sup is null || string.IsNullOrWhiteSpace(sup.NodeId))
+                        throw new ArgumentException("Temporary support node ID is required", nameof(TemporarySupports));
+                    if (!seenNodes.Add(sup.NodeId))
+                        throw new ArgumentException($"Duplicate temporary support for node '{sup.NodeId}'", nameof(TemporarySupports));
+                    if (!(sup.StiffnessNPerM > 0) || !double.IsFinite(sup.StiffnessNPerM))
+                        throw new ArgumentOutOfRangeException(nameof(TemporarySupports), $"Support stiffness for '{sup.NodeId}' must be finite and positive");
+                }
+            }
             return this;
         }
 
@@ -169,12 +195,58 @@ public static class BambooFrameStability
         return new FrameModel(
             graph.Nodes.Where(n => used.Contains(n.Name)).Select(n => new FrameNode(n.Name, n.X, n.Y, n.Z)).ToArray(),
             edges.Select(e => new FrameMember(e.Id, e.A, e.B, section) { PhysicalLengthM = e.PhysicalLengthM }).ToArray(),
-            graph.Anchors.Where(used.Contains).Select(id => new FrameSupport(id))
-                .Concat(used.Except(graph.Anchors).Where(id => s.JointBraceNPerM > 0 &&
-                    !id.EndsWith(":free", StringComparison.Ordinal))
-                    .Select(id => new FrameSupport(id, FrameDofs.None,
-                        new[] { s.JointBraceNPerM, s.JointBraceNPerM, s.JointBraceNPerM, 0d, 0d, 0d })))
-                .ToArray(),
+            BuildFrameSupports(graph, used, s),
             (0, -Gravity, 0), s.ElementsPerMember) { Storage = s.Storage };
+    }
+
+    static FrameSupport[] BuildFrameSupports(BambooStructureGraph graph, HashSet<string> used, Settings s)
+    {
+        var list = graph.Anchors.Where(used.Contains).Select(id => new FrameSupport(id)).ToList();
+        if (s.TemporarySupports is not null)
+        {
+            foreach (var sup in s.TemporarySupports)
+            {
+                if (!used.Contains(sup.NodeId) || graph.Anchors.Contains(sup.NodeId) ||
+                    sup.NodeId.EndsWith(":free", StringComparison.Ordinal))
+                    continue;
+                list.Add(new FrameSupport(sup.NodeId, FrameDofs.None,
+                    new[] { sup.StiffnessNPerM, sup.StiffnessNPerM, sup.StiffnessNPerM, 0d, 0d, 0d }));
+            }
+        }
+        else if (s.JointBraceNPerM > 0)
+        {
+            foreach (var id in used.Except(graph.Anchors).Where(id => !id.EndsWith(":free", StringComparison.Ordinal)))
+                list.Add(new FrameSupport(id, FrameDofs.None,
+                    new[] { s.JointBraceNPerM, s.JointBraceNPerM, s.JointBraceNPerM, 0d, 0d, 0d }));
+        }
+        return list.ToArray();
+    }
+
+    internal static (AssemblyStage[] Stages, int BeforeIndex, int AfterIndex) BuildStages(
+        IReadOnlyList<string> placed, string? nextMember, Settings s, bool includeFinalReleases = false)
+    {
+        var stages = new List<AssemblyStage>();
+        var releasesByPlacement = s.TemporarySupports?
+            .Where(sup => !string.IsNullOrEmpty(sup.ReleaseAfterPlacement))
+            .GroupBy(sup => sup.ReleaseAfterPlacement!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(x => x.NodeId).ToArray(), StringComparer.Ordinal);
+
+        for (var i = 0; i < placed.Count; i++)
+        {
+            var id = placed[i];
+            stages.Add(new AssemblyStage(id, new[] { id }));
+            if (releasesByPlacement is not null && releasesByPlacement.TryGetValue(id, out var rel))
+                stages.Add(new AssemblyStage($"release:{id}", Array.Empty<string>()) { ReleasedSupports = rel });
+        }
+        var beforeIndex = stages.Count - 1;
+        var afterIndex = beforeIndex;
+        if (nextMember is not null)
+        {
+            stages.Add(new AssemblyStage(nextMember, new[] { nextMember }));
+            afterIndex = stages.Count - 1;
+            if (includeFinalReleases && releasesByPlacement is not null && releasesByPlacement.TryGetValue(nextMember, out var rel))
+                stages.Add(new AssemblyStage($"release:{nextMember}", Array.Empty<string>()) { ReleasedSupports = rel });
+        }
+        return (stages.ToArray(), beforeIndex, afterIndex);
     }
 }
