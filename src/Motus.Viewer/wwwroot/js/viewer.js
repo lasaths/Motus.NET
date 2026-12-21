@@ -602,6 +602,7 @@
     let animation;
     var lastDraw = -Infinity;
     function loop(now) {
+      if (!ready || !view) return;
       animation = requestAnimationFrame(loop);
       // The robot is stationary while a requested structural sample awaits the scan.
       if (view.dataset.seeking === 'true' && now - lastDraw < 200) return;

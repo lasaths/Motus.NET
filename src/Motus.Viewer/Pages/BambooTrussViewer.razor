@@ -65,6 +65,7 @@
     <main class="main @(_showControls ? "editing" : "")">
         <div class="viewport-wrap viewport">
             <div id="viewport" data-seeking="@(_seeking == _peakRequest ? "true" : null)"></div>
+            <div class="vp-top">
             <div class="vp-top-left">
                 <div class="grip-states" role="group" aria-label="Gripper states">
                     <ViewerGripStatus Name="L-grip" Closed="LeftGripClosed" />
@@ -102,6 +103,7 @@
                     }
                 </div>
             }
+            </div>
             <div class="legend label">ORTHO · HOME TO RESET · <span class="text">RING</span> CLAMPED OR HOLDING CANE@(IsStop ? " · " : "")@if (IsStop) {<span class="em">RED</span><span> MOTUS HIT</span>}</div>
         </div>
 

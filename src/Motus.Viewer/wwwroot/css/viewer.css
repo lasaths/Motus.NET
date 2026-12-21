@@ -386,12 +386,18 @@ input[type="range"]:disabled { opacity: var(--andura-opacity-dim); }
   font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase;
   font-variant-numeric: tabular-nums slashed-zero; color: var(--andura-color-muted);
 }
-.vp-top-left {
-  position: absolute; top: var(--andura-space-8); inset-inline-start: var(--m); z-index: 3;
-  display: flex; flex-direction: column; align-items: flex-start; gap: var(--andura-space-8);
-  max-width: calc(100% - var(--m) - var(--m)); pointer-events: none;
+/* One flow container: wraps instead of overlapping when the viewport is narrow. */
+.vp-top {
+  position: absolute; top: var(--andura-space-8); inset-inline: var(--m); z-index: 3;
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start;
+  gap: var(--andura-space-8); pointer-events: none;
 }
-.vp-top-left > .grip-states, .vp-top-left > .disp-pill { position: static; max-width: 100%; }
+.vp-top-left {
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--andura-space-8);
+  min-width: 0; max-width: 100%;
+}
+.vp-top .grip-states, .vp-top .disp-pill, .vp-top .support-pill { position: static; max-width: 100%; }
+@media (max-width: 768px) { .vp-top { flex-direction: column; } }
 .disp-pill { inset-inline-start: var(--m); color: var(--andura-color-text); }
 .support-pill { inset-inline-end: var(--m); }
 .support-pill.caution { border-color: var(--andura-color-caution); color: var(--andura-color-caution); }
