@@ -1,6 +1,6 @@
 # Elastic end connections
 
-Run the BambooTrussTests class with detailed console logging. The MD connector lines give peak nodal translation including self-weight. Hold the recovered 15 kg empty-gripper wrench fixed at key 85. Rebuild the linear frame without installation history for every case, including the rigid baseline.
+Run BambooTrussTests and LinearFrameReferenceTestsConnectors with detailed console logging. The MD connector lines give peak nodal translation including self-weight. Hold the recovered 15 kg empty-gripper wrench fixed at key 85. Rebuild the linear frame without installation history for every case, including the rigid baseline.
 
 Apply equal springs to both ends of each member. Use 10,000 N m/rad about both local bending axes in the rotation and combined cases. Use 1,000,000 N/m along both transverse axes in the slip and combined cases. All remaining directions are rigid. These are illustrative elastic stiffnesses. Actual joint stiffness, frictional slip and hysteresis require measurements.
 

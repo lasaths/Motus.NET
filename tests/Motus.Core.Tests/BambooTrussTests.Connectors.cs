@@ -2,7 +2,7 @@ using Motus.Construction.Structures;
 
 namespace Motus.Core.Tests;
 
-public partial class BambooTrussTests
+public class LinearFrameReferenceTestsConnectors
 {
     static PreparedFrame ConnectorBeam(FrameEndConnection end, bool fixedTip)
     {
