@@ -55,6 +55,8 @@ public static class BambooFrameStability
         /// <summary>Beam elements per member.</summary>
         public int ElementsPerMember { get; init; } = 8;
 
+        internal double JointBraceNPerM { get; init; }
+
         internal Settings Validate()
         {
             if (ClampCapacity is { } capacity)
@@ -167,7 +169,12 @@ public static class BambooFrameStability
         return new FrameModel(
             graph.Nodes.Where(n => used.Contains(n.Name)).Select(n => new FrameNode(n.Name, n.X, n.Y, n.Z)).ToArray(),
             edges.Select(e => new FrameMember(e.Id, e.A, e.B, section) { PhysicalLengthM = e.PhysicalLengthM }).ToArray(),
-            graph.Anchors.Where(used.Contains).Select(id => new FrameSupport(id)).ToArray(),
+            graph.Anchors.Where(used.Contains).Select(id => new FrameSupport(id))
+                .Concat(used.Except(graph.Anchors).Where(id => s.JointBraceNPerM > 0 &&
+                    !id.EndsWith(":free", StringComparison.Ordinal))
+                    .Select(id => new FrameSupport(id, FrameDofs.None,
+                        new[] { s.JointBraceNPerM, s.JointBraceNPerM, s.JointBraceNPerM, 0d, 0d, 0d })))
+                .ToArray(),
             (0, -Gravity, 0), s.ElementsPerMember) { Storage = s.Storage };
     }
 }

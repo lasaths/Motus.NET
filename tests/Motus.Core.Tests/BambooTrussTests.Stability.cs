@@ -104,6 +104,27 @@ public partial class BambooTrussTests
         var result = BambooBuildSearch.Run(Cell, new BambooBuildSearch.Options { Stability = demand }, _out.WriteLine);
         Assert.True(result.Complete, string.Join("\n", result.Log));
         var build = Assert.IsType<BambooTrussMotion.TrussBuild>(result.VerifiedBuild);
+        var braced = demand with { JointBraceNPerM = 1e6 };
+        var supported = BambooBuildSearch.Run(Cell, new BambooBuildSearch.Options { Stability = braced }, _out.WriteLine);
+        Assert.True(supported.Complete, string.Join("\n", supported.Log));
+        Assert.Equal(build.Built.ToArray(), supported.StructuralPeaks.Select(p => p.Placement).ToArray());
+        foreach (var sample in supported.StructuralPeaks)
+        {
+            Assert.True(double.IsFinite(sample.TranslationM));
+            _out.WriteLine($"Braced {sample.Placement} key {sample.KeyIndex} peak {sample.TranslationM*1000:F6} mm");
+        }
+        var graph = BambooStructureGraph.FromLayout();
+        var bracedModel = BambooFrameStability.Model(graph, build.Built.Select(id => graph.EdgeOf(id)).ToArray(), braced);
+        var stages = build.Built.Select(id => new AssemblyStage(id, new[] { id })).ToArray();
+        var history = StagedFrame.Prepare(bracedModel, stages);
+        var final = history.StateAfter(stages.Length-1);
+        var props = bracedModel.Supports.Where(s => s.Springs != null).Select(s => s.NodeId).ToHashSet();
+        Assert.NotEmpty(props);
+        var released = PreparedFrame.ReleaseProps(final, props);
+        _out.WriteLine($"Braced {props.Count} joints, final self weight {final.MaxTranslationM*1000:F6} mm, released {released.MaxTranslationM*1000:F6} mm");
+        Assert.True(double.IsFinite(released.MaxTranslationM));
+        Assert.InRange(released.RelativeResidual,0,1e-6);
+        Assert.True(supported.StructuralPeaks.Max(p => p.TranslationM) < result.StructuralPeaks.Max(p => p.TranslationM));
         var replay = BambooPeakReplay.Write(build, result.StructuralPeaks);
         var shipped = Assert.IsType<BambooTrussMotion.TrussBuild>(BambooTrussMotion.LoadCachedDefaultPlan());
         var peaks = BambooPeakReplay.Read(replay, shipped).Peaks;

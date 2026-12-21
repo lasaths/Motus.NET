@@ -463,7 +463,7 @@ public sealed partial class PreparedFrame
     /// <paramref name="s"/> (a solution of another frame on the same model nodes, for example an earlier stage) put onto
     /// this frame by node and element keys. New members inherit joint geometry without inheriting strain.
     /// </summary>
-    internal FrameSolution MapFrom(FrameSolution s)
+    internal FrameSolution MapFrom(FrameSolution s, IReadOnlySet<string>? released = null)
     {
         var src = s.Frame;
         if (src.ne != ne) throw new ArgumentException("frames must use the same ElementsPerMember");
@@ -517,7 +517,7 @@ public sealed partial class PreparedFrame
             }
         }
         var r = new Dictionary<string, double[]>(StringComparer.Ordinal);
-        foreach (var (k, v) in s.Reactions) if (nodeIndex.ContainsKey(k)) r[k] = (double[])v.Clone();
+        foreach (var (k, v) in s.Reactions) if (nodeIndex.ContainsKey(k) && released?.Contains(k) != true) r[k] = (double[])v.Clone();
         foreach (var sup in Model.Supports) if (!r.ContainsKey(sup.NodeId)) r[sup.NodeId] = new double[6];
         return new FrameSolution(this, u, r, s.RelativeResidual, ue, ef, pts, q);
     }
