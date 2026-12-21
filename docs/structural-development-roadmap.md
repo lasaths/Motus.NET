@@ -233,9 +233,13 @@ rounded joint origins while detecting load duplication and sign errors.
 The CSV reports SI values. Source and destination reactions follow a prescribed
 ownership rule. They are not contact-solver predictions.
 
+### Integrated in 2.7.0
+
+The `2.7.0` integration branch brings together the merged S11 steel section catalogue (`#104`, `#108`, `#109`: IPE 100/120, HE 100/120 A/B, IPN 120/140/160), the Warren structural stack `#96`–`#120` (15 kg assumed robot mass demand, corotational cross-checks, elastic connector sensitivity, staged temporary bracing, temporary support optimisation with 8-subset/stiffness/reaction/unilateral/early-release screening, preserved `StagedFrame` prop-release history, explicit global equilibrium verification, opt-in public consumer API, and the `AT1` `50.027 MPa` stress flag), `#102` (S20.1 UR10e steel transfer gravity separation), and the S25 temporary-support viewer overlay in `Motus.Viewer`.
+
 ### Next experiments
 
-Prioritise [Warren support optimisation](structural-todos.md) on #119. The following independent tasks remain open.
+With [Warren support optimisation](structural-todos.md) completed in `#120`, the following independent tasks remain open:
 
 1. Review the #102 sampled seating and orientation tests, including the rotated
    counterexample with unchanged centre. The conservative station envelope

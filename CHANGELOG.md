@@ -7,21 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.6.0] - 2026-12-18
+## [2.7.0] - 2026-12-21
 
-Structural planning remains experimental and opt-in. The checks support planning and preview only. They do not certify code compliance, hardware capacity or continuous collision clearance.
+Structural planning remains experimental and opt-in. The checks support planning and preview only. They do not certify code compliance, hardware capacity or continuous collision clearance. Folds the untagged `2.6.0` work with the full `2.7.0` structural, collision-preview, branding and viewer additions.
 
 ### Added
 
-- Compare replay-verified bamboo assembly plans by estimated duration, stress utilisation, displacement and estimated energy. The default search still stops at the first successful plan.
-- Select a minimum-mass feasible design from supplied material, section and orientation choices. Includes initial IPE 100, HE 100 A and HE 100 B data, member roll, global and chord-relative displacement limits, and SVG deformation plots.
-- Add optional sparse static factorisation and parallel load cases and design studies. Compare both storage modes against 24 independent planar finite-element cases.
-- Document the [analysis methods](https://github.com/lasaths/Motus.NET/blob/v2.6.0/docs/structural-analysis.md), [engineering API](https://github.com/lasaths/Motus.NET/blob/v2.6.0/docs/structures/README.md) and [limitations](https://github.com/lasaths/Motus.NET/blob/v2.6.0/docs/structures/limitations.md).
+- **Temporary support optimisation, staged bracing and public consumer API (`#96`–`#120`):** Opt-in temporary joint bracing, elastic prop installation and release with retained rest positions, preserved `StagedFrame` prop-release history across stage rebuilds, explicit common-origin global force and moment equilibrium checks, 8-subset/stiffness/reaction/unilateral/early-release screening (`TemporarySupportOptimiser`), corotational beam cross-checks, elastic connector sensitivity, and a minimal opt-in public API (`TemporarySpring`, signed reactions, and staged release) with default unbraced nominal behaviour unchanged.
+- **S25 temporary-support viewer overlay:** Interactive prop markers, braced vs released comparison, release timeline ticks, uplift/limit pills, and per-prop reaction drill-down in `Motus.Viewer` (`BambooTrussViewer`), keeping `.grip-states`, `.disp-pill`, and `.support-pill` clear of one another.
+- **Steel section catalogue and S20.1 steel transfer reference (`#102`, `#104`, `#108`, `#109`):** Verified IPE 100/120, HE 100/120 A/B, and IPN 120/140/160 section data, plus separated UR10e pedestal vs installed steel gravity transfer reference tests and seating checks.
+- **Assembly optimisation and sparse structural solver (folded from untagged `2.6.0`):** Compare replay-verified bamboo assembly plans by estimated duration, stress utilisation, displacement and estimated energy; minimum-mass feasible design selection with member roll, global/chord-relative displacement limits, and SVG deformation plots; optional sparse static factorisation and parallel load cases/design studies.
+- **Motus.Core 05B branding (`#100`):** Embedded 05B geometric package icon, dedicated `Motus.Core` package README quick start, and centered repository README badge.
+- **Structural roadmap and documentation (`#95`):** Added [structural development roadmap](docs/structural-development-roadmap.md) and [structural TODOs](docs/structural-todos.md), plus [analysis methods](https://github.com/lasaths/Motus.NET/blob/v2.7.0/docs/structural-analysis.md), [engineering API](https://github.com/lasaths/Motus.NET/blob/v2.7.0/docs/structures/README.md) and [limitations](https://github.com/lasaths/Motus.NET/blob/v2.7.0/docs/structures/limitations.md).
 
 ### Fixed
 
-- Account for physical cane lengths, temporary supports, carried loads, clamp reactions and installation mismatch during structural confirmation. Replay the verified path.
-- Improve mixed-load buckling checks, amplified drift reporting, multi-grip compatibility and force transfer at displaced attachments.
+- **Consistent collision checks, motion edits and rendered poses (`#94`):** Check carried bodies against robot links and each other even after pickup empties the scene, add `AttachTimeSpan.IsHeldAt`, validate replay frames against articulated Robotiq CAD, invalidate stale viewer task plans, separate manual and support jaws, and dispose Bamboo renderers cleanly.
+- Account for physical cane lengths, temporary supports, carried loads, clamp reactions and installation mismatch during structural confirmation; improve mixed-load buckling checks, amplified drift reporting, multi-grip compatibility and force transfer at displaced attachments.
 
 ### Performance
 
