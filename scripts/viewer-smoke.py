@@ -252,7 +252,7 @@ with sync_playwright() as pw:
     for scene_id in ("portal-frame-place", "warren-truss", "pinned-beam-sweep", "bamboo-bay-place"):
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         errors = []
-        page.on("pageerror", errors.append)
+        page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         page.goto(f"{base}/examples/?scene={scene_id}")
         page.wait_for_function("document.querySelector('#status-overlay')?.classList.contains('hidden')")
