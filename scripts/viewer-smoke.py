@@ -210,7 +210,7 @@ with sync_playwright() as pw:
                     page.screenshot(path=f"{output}/bamboo-truss-phone-acknowledged.png")
                     page.locator(".tl-controls button:last-of-type").click()
                     alarm.wait_for(state="hidden")
-            assert page.locator(".demo-links a").count() == 2
+            assert page.locator(".demo-links a").count() == 3
             toggle.click()
             first_field.wait_for(state="hidden")
         if route in ("bamboo", "bamboo-truss"):
