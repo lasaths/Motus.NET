@@ -606,33 +606,48 @@
 
   function renderStructuralPills(st, hasProps, hasLiveBeam) {
     elStructPills.innerHTML = "";
-    livePills = { disp: null, props: null, reactions: null, moment: null };
+    livePills = { disp: null, props: null, reactions: null, ra: null, rb: null, moment: null };
     if (!st) return;
-    const addPill = (text, cls) => {
-      const el = document.createElement("span");
-      el.className = "struct-pill" + (cls ? " " + cls : "");
-      el.textContent = text;
-      elStructPills.appendChild(el);
-      return el;
-    };
-    if (st.section) addPill(st.section, "");
-    if (typeof st.deformScale === "number" && st.deformScale > 1) {
-      addPill("DEFORM ×" + st.deformScale, "accent");
+    const specParts = [];
+    if (st.section) specParts.push(st.section);
+    if (typeof st.deformScale === "number" && st.deformScale > 1) specParts.push("DEFORM ×" + st.deformScale);
+    if (specParts.length) {
+      const spec = document.createElement("div");
+      spec.className = "hud-spec label";
+      spec.textContent = specParts.join(" · ");
+      elStructPills.appendChild(spec);
     }
+    const rail = document.createElement("div");
+    rail.className = "hud-rail";
+    elStructPills.appendChild(rail);
+    const addCell = (label, value, cls) => {
+      const cell = document.createElement("span");
+      cell.className = "hud-cell" + (cls ? " " + cls : "");
+      const l = document.createElement("span");
+      l.className = "hud-k";
+      l.textContent = label;
+      const v = document.createElement("span");
+      v.className = "hud-v";
+      v.textContent = value;
+      cell.append(l, v);
+      rail.appendChild(cell);
+      return v;
+    };
     if (typeof st.peakDisplacementMm === "number" && st.peakDisplacementMm > 0) {
-      livePills.disp = addPill("DISP " + st.peakDisplacementMm.toFixed(2) + " MM", "accent");
+      livePills.disp = addCell("DISP", st.peakDisplacementMm.toFixed(2) + " MM");
     }
     if (hasLiveBeam) {
-      livePills.reactions = addPill("R_A — · R_B —", "");
-      livePills.moment = addPill("M — N·M", "");
+      livePills.ra = addCell("R_A", "— N");
+      livePills.rb = addCell("R_B", "— N");
+      livePills.moment = addCell("M", "— N·M");
     } else if (typeof st.totalReactionN === "number" && st.totalReactionN > 0) {
-      addPill("REACTIONS " + st.totalReactionN.toFixed(1) + " N", "");
+      addCell("REACTIONS", st.totalReactionN.toFixed(1) + " N");
+      if (typeof st.minRobotClearanceMm === "number") addCell("ROBOT", "+" + st.minRobotClearanceMm.toFixed(1) + " MM");
     }
-    if (hasProps) {
-      livePills.props = addPill("PROPS ACTIVE · M · T1 · T2", "accent");
-    }
+    if (hasProps) livePills.props = addCell("PROPS", "M · T1 · T2");
     if (typeof st.minElementClearanceMm === "number") {
-      addPill("CLEARANCE +" + st.minElementClearanceMm.toFixed(1) + " MM · 0 COLLISIONS", "nominal");
+      const label = (!hasLiveBeam && typeof st.totalReactionN === "number" && st.totalReactionN > 0) ? "CARRY" : "CLEARANCE";
+      addCell(label, "+" + st.minElementClearanceMm.toFixed(1) + " MM", "ok");
     }
   }
 
@@ -997,16 +1012,8 @@
         pg.userData.released.visible = !isOn;
       }
       if (livePills.props) {
-        if (!STATE.showProps) {
-          livePills.props.textContent = "PROPS HIDDEN";
-          livePills.props.classList.remove("accent");
-        } else if (fr.activeProps.length > 0) {
-          livePills.props.textContent = "PROPS ACTIVE · " + fr.activeProps.join(" · ");
-          livePills.props.classList.add("accent");
-        } else {
-          livePills.props.textContent = "PROPS RELEASED · BARE FRAME";
-          livePills.props.classList.remove("accent");
-        }
+        livePills.props.textContent = !STATE.showProps ? "HIDDEN"
+          : fr.activeProps.length > 0 ? fr.activeProps.join(" · ") : "RELEASED · BARE FRAME";
       }
     }
 
@@ -1019,13 +1026,14 @@
 
     if (fr.telemetry) {
       if (livePills.disp && typeof fr.telemetry.displacementMm === "number") {
-        livePills.disp.textContent = "DISP " + fr.telemetry.displacementMm.toFixed(2) + " MM";
+        livePills.disp.textContent = fr.telemetry.displacementMm.toFixed(2) + " MM";
       }
-      if (livePills.reactions && typeof fr.telemetry.reactionAN === "number") {
-        livePills.reactions.textContent = "R_A " + fr.telemetry.reactionAN.toFixed(1) + " N · R_B " + fr.telemetry.reactionBN.toFixed(1) + " N";
+      if (livePills.ra && typeof fr.telemetry.reactionAN === "number") {
+        livePills.ra.textContent = fr.telemetry.reactionAN.toFixed(1) + " N";
+        livePills.rb.textContent = fr.telemetry.reactionBN.toFixed(1) + " N";
       }
       if (livePills.moment && typeof fr.telemetry.momentNm === "number") {
-        livePills.moment.textContent = "M " + fr.telemetry.momentNm.toFixed(2) + " N·M";
+        livePills.moment.textContent = fr.telemetry.momentNm.toFixed(2) + " N·M";
       }
     }
 
@@ -1058,8 +1066,12 @@
 
     const taskName = activeSeg ? activeSeg.name : extractTaskName(fr);
     elStage.textContent = taskName;
-    const phaseClean = String(fr.phaseLabel || fr.phase || "").replace(/^\[\d+\/\d+\]\s*/, "");
+    let phaseClean = String(fr.phaseLabel || fr.phase || "").replace(/^\[\d+\/\d+\]\s*/, "").trim();
+    const tn = String(taskName || "").trim().toLowerCase();
+    if (tn && phaseClean.toLowerCase().startsWith(tn)) phaseClean = phaseClean.slice(tn.length).replace(/^[\s·:—-]+/, "");
+    if (phaseClean.trim().toLowerCase() === tn) phaseClean = "";
     elPhase.textContent = phaseClean.toUpperCase();
+    elPhase.hidden = !phaseClean;
     elTask.textContent = "TASK " + (activeIdx + 1) + " / " + Math.max(1, taskSegments.length) + " · " + taskName.toUpperCase();
 
     for (const el of clampEls) {
