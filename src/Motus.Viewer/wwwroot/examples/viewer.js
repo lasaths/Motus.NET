@@ -619,7 +619,10 @@
     }
     const rail = document.createElement("div");
     rail.className = "hud-rail";
-    elStructPills.appendChild(rail);
+    const railWrap = document.createElement("div");
+    railWrap.className = "hud-rail-wrap";
+    railWrap.appendChild(rail);
+    elStructPills.appendChild(railWrap);
     const addCell = (label, value, cls) => {
       const cell = document.createElement("span");
       cell.className = "hud-cell" + (cls ? " " + cls : "");
@@ -1070,6 +1073,7 @@
     const tn = String(taskName || "").trim().toLowerCase();
     if (tn && phaseClean.toLowerCase().startsWith(tn)) phaseClean = phaseClean.slice(tn.length).replace(/^[\s·:—-]+/, "");
     if (phaseClean.trim().toLowerCase() === tn) phaseClean = "";
+    if (/^\d+\s*\/\s*\d+$/.test(phaseClean.trim())) phaseClean = "";
     elPhase.textContent = phaseClean.toUpperCase();
     elPhase.hidden = !phaseClean;
     elTask.textContent = "TASK " + (activeIdx + 1) + " / " + Math.max(1, taskSegments.length) + " · " + taskName.toUpperCase();

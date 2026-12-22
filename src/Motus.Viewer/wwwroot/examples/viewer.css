@@ -622,14 +622,23 @@ html, body {
   display: inline-flex;
   align-items: baseline;
   gap: var(--andura-space-8);
-  padding: 0 var(--andura-space-12, 12px);
+  padding: 0 var(--hud-cell-pad, 12px);
   border-left: 1px solid var(--andura-color-line);
   white-space: nowrap;
 }
 
-.hud-cell:first-child {
-  padding-left: 0;
-  border-left: 0;
+/* Clip each wrapped line's leading divider: cells overlap by 1px, rail is shifted left and clipped */
+.hud-rail-wrap {
+  border-top: 1px solid var(--andura-color-line);
+  border-bottom: 1px solid var(--andura-color-line);
+  overflow: hidden;
+}
+.hud-rail-wrap > .hud-rail {
+  border: 0;
+  margin-left: calc(-1 * var(--hud-cell-pad, 12px) - 1px);
+}
+.hud-cell {
+  margin-left: -1px;
 }
 
 .hud-k,
@@ -656,6 +665,6 @@ html, body {
 }
 
 @media (max-width: 768px) {
-  .hud-cell { padding: 0 var(--andura-space-8); }
+  .hud-rail-wrap { --hud-cell-pad: 8px; }
   .hud-spec { white-space: normal; }
 }
