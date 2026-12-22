@@ -53,6 +53,11 @@
   const elGradientLegend = document.getElementById("gradient-legend");
   const elGradientMax = document.getElementById("gradient-max");
   const elScrubber = document.getElementById("scrubber");
+  const elScrubberBox = document.getElementById("scrubber-box");
+  const elSceneMenuWrap = document.getElementById("scene-menu-wrap");
+  const elSceneMenuBtn = document.getElementById("scene-menu-btn");
+  const elSceneMenuLabel = document.getElementById("scene-menu-label");
+  const elSceneMenu = document.getElementById("scene-menu");
   const elTaskTrack = document.getElementById("task-track");
   const elPlayhead = document.getElementById("playhead");
   const elFrame = document.getElementById("frame-readout");
@@ -1174,11 +1179,30 @@
     if (dirty) renderer.render(scene, camera);
   }
 
+  function closeSceneMenu() {
+    if (!elSceneMenu || !elSceneMenuBtn) return;
+    elSceneMenu.classList.add("hidden");
+    elSceneMenuBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function toggleSceneMenu() {
+    if (!elSceneMenu || !elSceneMenuBtn) return;
+    const willOpen = elSceneMenu.classList.contains("hidden");
+    elSceneMenu.classList.toggle("hidden", !willOpen);
+    elSceneMenuBtn.setAttribute("aria-expanded", String(willOpen));
+  }
+
   function loadExample(id, pushUrl) {
     if (!EXAMPLES.length) return;
     const ex = EXAMPLES.find((e) => e.id === id) || EXAMPLES[0];
     STATE.exampleId = ex.id;
-    for (const b of exampleBtns) b.classList.toggle("active", b.dataset.example === ex.id);
+    for (const b of exampleBtns) {
+      const isAct = b.dataset.example === ex.id;
+      b.classList.toggle("active", isAct);
+      if (b.getAttribute("role") === "option") b.setAttribute("aria-selected", String(isAct));
+    }
+    if (elSceneMenuLabel) elSceneMenuLabel.textContent = ex.label;
+    closeSceneMenu();
     elHeaderTitle.textContent = "Motus.NET";
     elHeaderTitle.title = "Motus.NET";
 
@@ -1221,6 +1245,7 @@
   function renderExampleBar(manifest) {
     EXAMPLES = manifest;
     elExampleBar.innerHTML = "";
+    if (elSceneMenu) elSceneMenu.innerHTML = "";
     for (const ex of EXAMPLES) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -1230,42 +1255,113 @@
       btn.title = ex.subtitle || ex.title;
       btn.addEventListener("click", () => loadExample(ex.id, true));
       elExampleBar.appendChild(btn);
+
+      if (elSceneMenu) {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "scene-menu-item";
+        item.setAttribute("role", "option");
+        item.setAttribute("aria-selected", "false");
+        item.dataset.example = ex.id;
+        item.textContent = ex.label;
+        item.title = ex.subtitle || ex.title;
+        item.addEventListener("click", () => loadExample(ex.id, true));
+        elSceneMenu.appendChild(item);
+      }
     }
-    exampleBtns = Array.from(elExampleBar.querySelectorAll("[data-example]"));
+    exampleBtns = Array.from(document.querySelectorAll("#example-bar [data-example], #scene-menu [data-example]"));
   }
 
-  // Pointer orbit / pan / wheel zoom
+  // Pointer orbit / pan / two-finger pinch-zoom & pan / wheel zoom
   const drag = { mode: null, x: 0, y: 0 };
+  const pointers = new Map();
+  const pinch = { dist: 0, midX: 0, midY: 0 };
+  function readTwoPointers() {
+    const it = pointers.values();
+    const a = it.next().value;
+    const b = it.next().value;
+    return {
+      dist: Math.hypot(b.x - a.x, b.y - a.y),
+      midX: (a.x + b.x) * 0.5,
+      midY: (a.y + b.y) * 0.5,
+    };
+  }
+  function panCamera(dx, dy) {
+    const scale = CAM.dist * 0.0014;
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+    CAM.target.addScaledVector(right, -dx * scale);
+    CAM.target.addScaledVector(up, dy * scale);
+  }
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  // Prevent iOS Safari page-pinch hijack on the 3D canvas
+  canvas.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
+  canvas.addEventListener("gesturechange", (e) => e.preventDefault(), { passive: false });
   canvas.addEventListener("pointerdown", (e) => {
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
     CAM.tween = null;
-    drag.mode = (e.button === 2 || e.shiftKey) ? "pan" : "orbit";
-    drag.x = e.clientX;
-    drag.y = e.clientY;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size >= 2) {
+      drag.mode = "pinch";
+      const g = readTwoPointers();
+      pinch.dist = g.dist;
+      pinch.midX = g.midX;
+      pinch.midY = g.midY;
+    } else {
+      drag.mode = (e.button === 2 || e.shiftKey) ? "pan" : "orbit";
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+    }
     for (const b of viewBtns) b.classList.remove("active");
   });
   canvas.addEventListener("pointermove", (e) => {
-    if (!drag.mode || !DATA) return;
-    const dx = e.clientX - drag.x;
-    const dy = e.clientY - drag.y;
-    drag.x = e.clientX;
-    drag.y = e.clientY;
-    if (drag.mode === "orbit") {
+    if (!pointers.has(e.pointerId) || !drag.mode || !DATA) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (drag.mode === "pinch" && pointers.size >= 2) {
+      const g = readTwoPointers();
+      if (pinch.dist > 1 && g.dist > 1) {
+        CAM.dist = THREE.MathUtils.clamp(CAM.dist * (pinch.dist / g.dist), MIN_DIST, MAX_DIST);
+      }
+      panCamera(g.midX - pinch.midX, g.midY - pinch.midY);
+      pinch.dist = g.dist;
+      pinch.midX = g.midX;
+      pinch.midY = g.midY;
+    } else if (drag.mode === "orbit") {
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      drag.x = e.clientX;
+      drag.y = e.clientY;
       CAM.az -= dx * 0.006;
       CAM.el = THREE.MathUtils.clamp(CAM.el + dy * 0.006, MIN_EL, MAX_EL);
-    } else {
-      const scale = CAM.dist * 0.0014;
-      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
-      const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
-      CAM.target.addScaledVector(right, -dx * scale);
-      CAM.target.addScaledVector(up, dy * scale);
+    } else if (drag.mode === "pan") {
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      panCamera(dx, dy);
     }
     placeCamera();
     renderer.render(scene, camera);
   });
-  canvas.addEventListener("pointerup", () => { drag.mode = null; });
-  canvas.addEventListener("pointercancel", () => { drag.mode = null; });
+  function releasePointer(e) {
+    pointers.delete(e.pointerId);
+    if (pointers.size >= 2) {
+      drag.mode = "pinch";
+      const g = readTwoPointers();
+      pinch.dist = g.dist;
+      pinch.midX = g.midX;
+      pinch.midY = g.midY;
+    } else if (pointers.size === 1) {
+      const rem = pointers.values().next().value;
+      drag.mode = "orbit";
+      drag.x = rem.x;
+      drag.y = rem.y;
+    } else {
+      drag.mode = null;
+    }
+  }
+  canvas.addEventListener("pointerup", releasePointer);
+  canvas.addEventListener("pointercancel", releasePointer);
   canvas.addEventListener("wheel", (e) => {
     if (!DATA) return;
     e.preventDefault();
@@ -1294,6 +1390,62 @@
     STATE.playing = false;
     updatePlayButton();
     applyTimelineIndex(parseInt(elScrubber.value, 10) || 0);
+  });
+
+  if (elScrubberBox) {
+    let scrubbing = false;
+    const scrubToClientX = (clientX) => {
+      if (!DATA || !DATA.timeline || !DATA.timeline.length) return;
+      const rect = elScrubberBox.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const idx = Math.round(ratio * (DATA.timeline.length - 1));
+      STATE.playing = false;
+      updatePlayButton();
+      applyTimelineIndex(idx);
+    };
+
+    elScrubberBox.addEventListener("pointerdown", (e) => {
+      if (!DATA) return;
+      e.preventDefault();
+      scrubbing = true;
+      if (elScrubberBox.setPointerCapture) {
+        try { elScrubberBox.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+      scrubToClientX(e.clientX);
+    });
+    elScrubberBox.addEventListener("pointermove", (e) => {
+      if (!scrubbing) return;
+      e.preventDefault();
+      scrubToClientX(e.clientX);
+    });
+    elScrubberBox.addEventListener("pointerup", () => { scrubbing = false; });
+    elScrubberBox.addEventListener("pointercancel", () => { scrubbing = false; });
+
+    // Touch fallback for browsers where native range input intercepts touch gestures
+    elScrubberBox.addEventListener("touchstart", (e) => {
+      if (!DATA || !e.touches || !e.touches.length) return;
+      e.preventDefault();
+      scrubbing = true;
+      scrubToClientX(e.touches[0].clientX);
+    }, { passive: false });
+    elScrubberBox.addEventListener("touchmove", (e) => {
+      if (!scrubbing || !e.touches || !e.touches.length) return;
+      e.preventDefault();
+      scrubToClientX(e.touches[0].clientX);
+    }, { passive: false });
+    elScrubberBox.addEventListener("touchend", () => { scrubbing = false; });
+    elScrubberBox.addEventListener("touchcancel", () => { scrubbing = false; });
+  }
+
+  if (elSceneMenuBtn) {
+    elSceneMenuBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleSceneMenu();
+    });
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (elSceneMenuWrap && !elSceneMenuWrap.contains(e.target)) closeSceneMenu();
   });
   elPath.addEventListener("click", () => {
     STATE.showPath = !STATE.showPath;
@@ -1339,6 +1491,10 @@
   window.addEventListener("keydown", (e) => {
     if (!DATA) return;
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+    if (e.code === "Escape") {
+      closeSceneMenu();
+      return;
+    }
     if (e.code === "Space") {
       e.preventDefault();
       togglePlay();
@@ -1358,6 +1514,9 @@
   });
 
   window.addEventListener("resize", resize);
+  if (typeof ResizeObserver !== "undefined" && canvas && canvas.parentElement) {
+    new ResizeObserver(() => resize()).observe(canvas.parentElement);
+  }
 
   // Boot: fetch preplanned/manifest.json and load ?scene=<id> (or first manifest entry)
   fetch("preplanned/manifest.json")
