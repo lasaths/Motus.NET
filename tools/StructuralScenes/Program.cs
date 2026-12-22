@@ -688,7 +688,7 @@ static class PinnedBeamSweepScene
         AddJaw("R_jaw_m", 0.0045, 0.020, 0.022, "R");
         AddJaw("R_jaw_p", 0.0045, 0.020, 0.022, "R");
 
-        // Circular trajectory in horizontal plane (z = 0.215 m in Z-up, radius R = 0.165 m centered below midspan)
+        // Oval (elliptical) trajectory in a horizontal plane below midspan: long axis along the span X, short axis across Y
         // Using BambooIcdMotion's real spatial IK (IkSolveSpatial) in viewer Y-up (y = beamZ = 0.44)
         double[] rx90 = MeshBuilder.Rx90();
         double[] segs = BambooIcdMotion.BambooIcdSeg;
@@ -696,7 +696,12 @@ static class PinnedBeamSweepScene
         var hang = new BambooIcdMotion.HangPose(0, beamZ, 0);
 
         const int totalFrames = 180;
-        const double circleR = 0.160;
+        // Oval (ellipse) sweep: long semi-major axis along the span X, tight semi-minor across it (Y)
+        const double ovalA = 0.210; // 420 mm long axis along the span
+        const double ovalB = 0.060; // 120 mm short axis across the beam
+        // Beam clamp sled travels along the span in phase with the oval's long axis, so the arm's load walks
+        // between midspan (narrow sides, tucked) and the oval tips (extended), shifting R_A/R_B, M and deflection
+        const double sledTravel = 0.30; // clamp sled travels x = +/-300 mm along the 1.4 m span
         const double circleY_viewer = 0.150; // Z-up z = 0.150 m (290 mm below beam, 150 mm above floor!)
         const double robotMassKg = 2.8;      // realistic lightweight climbing/beam-mounted arm mass
         const double payloadMassKg = 0.45;   // carried structural element mass
@@ -720,8 +725,10 @@ static class PinnedBeamSweepScene
             double angle = (2.0 * Math.PI * i) / totalFrames;
             // In viewer Y-up: X = R cos(theta), Z = R sin(theta), Y = circleY_viewer
             // In Z-up (Motus = Rx(+90)*viewer): x = X, y = -Z, z = Y
-            double tx = circleR * Math.Cos(angle);
-            double tz = circleR * Math.Sin(angle);
+            double ca = Math.Cos(angle), sa = Math.Sin(angle);
+            double circleR = ovalA * ovalB / Math.Sqrt(ovalB * ovalB * ca * ca + ovalA * ovalA * sa * sa);
+            double tx = circleR * ca;
+            double tz = circleR * sa;
             double ty = circleY_viewer;
 
             // Analytical planar IK at (y = circleY_viewer, r = circleR) rotated smoothly around Y by theta in [-180, +180)
@@ -733,20 +740,21 @@ static class PinnedBeamSweepScene
             var bq = baseSols[0];
             double yawDeg = (angle * 180.0 / Math.PI);
             if (yawDeg > 180.0) yawDeg -= 360.0;
-            // Keep the held strut tangent to the circle (q4 = 0) while q0 sweeps 360 deg around the beam midspan!
+            // Keep the held strut tangent to the circle (q4 = 0) while q0 sweeps 360 deg around the oval below midspan
             double[] qDeg = { yawDeg, bq[1], bq[2], bq[3], 0.0 };
             prevQ = qDeg;
 
             // Compute real link centres of mass in Z-up to derive live overturning moment at midspan clamp (0, 0, beamZ)
             // Rotate mount +90 deg around Y so local Z aligns with the X-axis pinned beam and local X jaws pinch perpendicular to it
-            double[] mountWorld = MeshBuilder.Mul(MeshBuilder.Trans(0, beamZ, 0), MeshBuilder.RotY(Math.PI / 2.0));
+            double sledX = sledTravel * ca;
+            double[] mountWorld = MeshBuilder.Mul(MeshBuilder.Trans(sledX, beamZ, 0), MeshBuilder.RotY(Math.PI / 2.0));
             var t = mountWorld;
             var linkPosZup = new List<(double X, double Y, double Z, double Mass)>(7);
             var linkMats = new Dictionary<string, double[]>
             {
                 ["mount"] = MeshBuilder.ToColMajor(MeshBuilder.Mul(rx90, mountWorld)),
             };
-            linkPosZup.Add((0, 0, beamZ, robotMassKg * 0.25));
+            linkPosZup.Add((sledX, 0, beamZ, robotMassKg * 0.25));
 
             for (int k = 0; k < 5; k++)
             {
@@ -795,11 +803,12 @@ static class PinnedBeamSweepScene
                 fz -= w;
                 // r = (cx, cy, cz - beamZ), F = (0, 0, -w) => r x F = (-cy*w, +cx*w, 0)
                 mx -= cy * w;
-                my += cx * w;
+                my += (cx - sledX) * w;
             }
 
             // Solve real 3D Euler-Bernoulli beam deformation for this exact frame!
-            var sol = prepared.Solve(new[] { new MemberWrench("beam", 0.5, 0, 0, fz, mx, my, 0) }, includeSelfWeight: true);
+            double loadU = (sledX + halfSpan) / span;
+            var sol = prepared.Solve(new[] { new MemberWrench("beam", loadU, 0, 0, fz, mx, my, 0) }, includeSelfWeight: true);
             double framePeakMm = sol.MaxTranslationM * 1000.0;
             globalPeakDeflMm = Math.Max(globalPeakDeflMm, framePeakMm);
 
@@ -807,7 +816,9 @@ static class PinnedBeamSweepScene
             var rB = sol.Reactions["B"];
             double raZ = Math.Round(rA[2], 1);
             double rbZ = Math.Round(rB[2], 1);
-            double midMomentNm = Math.Round(Math.Abs(fz) * span / 4.0 + Math.Abs(my) * 0.5, 2);
+            // Peak bending moment under the clamp load: P*a*b/L plus self-weight wL^2/8 share and half the applied couple
+            double aSeg = sledX + halfSpan, bSeg = halfSpan - sledX;
+            double midMomentNm = Math.Round(Math.Abs(fz) * aSeg * bSeg / span + Math.Abs(my) * 0.5, 2);
 
             // Sample exact deformed beam centerline (25 points along span) + real local deflection magnitude in mm
             var deformedPts = new double[curveSamples][];
@@ -830,7 +841,7 @@ static class PinnedBeamSweepScene
             }
 
             // Shift mount + arm visually with the exaggerated midspan deflection so the clamp stays locked to the flexed beam!
-            var midMp = prepared.EvaluateMember(sol, "beam", 0.5);
+            var midMp = prepared.EvaluateMember(sol, "beam", loadU);
             double shiftX = midMp.Displacement.X * deformScale;
             double shiftY = midMp.Displacement.Y * deformScale;
             double shiftZ = midMp.Displacement.Z * deformScale;
@@ -902,8 +913,8 @@ static class PinnedBeamSweepScene
         var payload = new
         {
             id = "pinned-beam-sweep",
-            title = "Pinned Beam · Circular Sweep",
-            subtitle = "Simply-supported Ø30 mm bamboo beam · Live Euler-Bernoulli flex",
+            title = "Pinned Beam · Oval Sweep",
+            subtitle = "Simply-supported Ø30 mm bamboo beam · Oval sweep walks the load along the span",
             fps = 30,
             grippers = new[]
             {
@@ -936,7 +947,7 @@ static class PinnedBeamSweepScene
             },
             staticRods = new object[]
             {
-                new { name = "carried", role = "carried", length = strutLen, diameter = strutRadius * 2, point = new[] { circleR, 0.0, circleY_viewer }, axis = new[] { 1.0, 0.0, 0.0 } },
+                new { name = "carried", role = "carried", length = strutLen, diameter = strutRadius * 2, point = new[] { ovalA, 0.0, circleY_viewer }, axis = new[] { 1.0, 0.0, 0.0 } },
             },
             staticElements,
             meshes,
