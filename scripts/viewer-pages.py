@@ -17,7 +17,16 @@ html = html.replace('<base href="/"', f'<base href="{base}"')
 if not (root / "Motus.Viewer.styles.css").exists():
     html = html.replace('<link href="Motus.Viewer.styles.css" rel="stylesheet" />', '')
 assets = re.findall(r'<(?:script|link)\b[^>]*?\b(?:src|href)="([^"]+)"', html)
-assets += ["js/ur-transfer.js", "fixtures/bamboo_icd/bamboo_icd.urdf", "_framework/blazor.boot.json"]
+assets += [
+    "js/ur-transfer.js",
+    "fixtures/bamboo_icd/bamboo_icd.urdf",
+    "_framework/blazor.boot.json",
+    "examples/index.html",
+    "examples/andura.css",
+    "examples/viewer.css",
+    "examples/viewer.js",
+    "examples/preplanned/manifest.json",
+]
 for path in assets:
     if urljoin(base, path) != base + path or not (root / path).is_file():
         raise SystemExit(f"Invalid or missing viewer asset: {path}")

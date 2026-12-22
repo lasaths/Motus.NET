@@ -1,0 +1,23 @@
+[
+  {
+    "id": "portal-frame-place",
+    "label": "PORTAL BAY",
+    "title": "UR10e \u00b7 Steel Portal Bay",
+    "subtitle": "IPN 120 lintel placement \u00b7 2-column bay \u00b7 LinearFrame FEA",
+    "file": "preplanned/portal-frame-place.json"
+  },
+  {
+    "id": "warren-truss",
+    "label": "WARREN TRUSS",
+    "title": "Bamboo Warren Truss \u00b7 7 Members",
+    "subtitle": "7-member Warren truss over pit \u00b7 4 walks \u00b7 1 relay",
+    "file": "preplanned/warren-truss.json"
+  },
+  {
+    "id": "bamboo-bay-place",
+    "label": "BAY PLACE",
+    "title": "Bamboo Arm \u00b7 Bay Placement",
+    "subtitle": "5-DOF articulated arm \u00b7 Host pole & carried strut",
+    "file": "preplanned/bamboo-bay-place.json"
+  }
+]
