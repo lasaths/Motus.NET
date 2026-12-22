@@ -249,7 +249,7 @@ with sync_playwright() as pw:
         page.locator('.example-switcher:not([open])').wait_for()
         page.close()
         print(f"examples: all three scenes reachable from the header at {width}px")
-    for scene_id in ("portal-frame-place", "warren-truss", "bamboo-bay-place"):
+    for scene_id in ("portal-frame-place", "warren-truss", "pinned-beam-sweep", "bamboo-bay-place"):
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         errors = []
         page.on("pageerror", errors.append)

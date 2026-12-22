@@ -24,9 +24,10 @@ public sealed class StructuralViewerExamplesTests
 
         using var manifestDoc = JsonDocument.Parse(File.ReadAllText(manifestPath));
         var entries = manifestDoc.RootElement.EnumerateArray().ToList();
-        Assert.True(entries.Count >= 3, $"Expected at least 3 structural examples, found {entries.Count}");
+        Assert.True(entries.Count >= 4, $"Expected at least 4 structural examples, found {entries.Count}");
         Assert.Contains(entries, e => e.GetProperty("id").GetString() == "portal-frame-place");
         Assert.Contains(entries, e => e.GetProperty("id").GetString() == "warren-truss");
+        Assert.Contains(entries, e => e.GetProperty("id").GetString() == "pinned-beam-sweep");
         Assert.Contains(entries, e => e.GetProperty("id").GetString() == "bamboo-bay-place");
 
         var phaseRx = new Regex(@"^\[\d+/\d+\]\s+[^·]+·", RegexOptions.Compiled);
@@ -44,7 +45,6 @@ public sealed class StructuralViewerExamplesTests
             var frames = r.GetProperty("uniqueFrames").EnumerateArray().ToList();
             Assert.True(timeline.Count > 10, $"{id}: expected >10 timeline frames");
             Assert.True(frames.Count > 10, $"{id}: expected >10 uniqueFrames");
-            Assert.True(r.GetProperty("meshes").GetArrayLength() > 0, $"{id}: missing robot meshes");
 
             foreach (var fr in frames)
             {
@@ -59,6 +59,8 @@ public sealed class StructuralViewerExamplesTests
             {
                 Assert.True(st.GetProperty("minRobotClearanceMm").GetDouble() > 0.0, "portal-frame-place: robot clearance must be > 0");
                 Assert.True(st.GetProperty("totalReactionN").GetDouble() > 0.0, "portal-frame-place: FEA reaction must be > 0");
+                Assert.True(r.TryGetProperty("cadBundle", out var cb) && cb.GetProperty("binary").GetString()!.Contains("ur10e-data/links.bin"));
+                Assert.Equal(17, frames[0].GetProperty("links").EnumerateObject().Count());
                 var elems = r.GetProperty("staticElements").EnumerateArray().ToList();
                 Assert.Contains(elems, e =>
                     e.TryGetProperty("targetHighlight", out var th) && th.GetBoolean() &&
@@ -67,10 +69,19 @@ public sealed class StructuralViewerExamplesTests
             else if (id == "warren-truss")
             {
                 Assert.True(st.GetProperty("minRobotClearanceMm").GetDouble() > 0.0, "warren-truss: robot pit clearance must be > 0");
-                // Frame 0 must have outline-only missing members parked below -100
+                Assert.True(st.GetProperty("peakDisplacementMm").GetDouble() > 0.1, "warren-truss: expected real solved peak displacement > 0.1 mm");
+                Assert.Equal(3, r.GetProperty("props").GetArrayLength());
+                Assert.True(r.GetProperty("staticElements").GetArrayLength() >= 10, "warren-truss: expected 3D pit, abutments, hubs, and feed rack");
                 var f0Rods = frames[0].GetProperty("rods");
                 var missingCount = f0Rods.EnumerateObject().Count(p => p.Value.GetProperty("pt")[2].GetDouble() < -100.0);
                 Assert.True(missingCount >= 6, $"warren-truss: expected outline-only missing members at frame 0, got {missingCount}");
+            }
+            else if (id == "pinned-beam-sweep")
+            {
+                Assert.True(st.GetProperty("minRobotClearanceMm").GetDouble() > 0.0, "pinned-beam-sweep: robot clearance must be > 0");
+                Assert.True(st.GetProperty("peakDisplacementMm").GetDouble() > 0.5, "pinned-beam-sweep: expected real solved beam deflection > 0.5 mm");
+                Assert.Equal(1, r.GetProperty("deformableBeams").GetArrayLength());
+                Assert.Equal(25, frames[0].GetProperty("deformedBeams").GetProperty("pinned_beam").GetArrayLength());
             }
         }
     }

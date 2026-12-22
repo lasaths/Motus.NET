@@ -26,6 +26,8 @@ assets += [
     "examples/viewer.css",
     "examples/viewer.js",
     "examples/preplanned/manifest.json",
+    "ur10e-data/links.json",
+    "ur10e-data/links.bin",
 ]
 for path in assets:
     if urljoin(base, path) != base + path or not (root / path).is_file():

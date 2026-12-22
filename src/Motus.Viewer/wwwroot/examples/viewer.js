@@ -76,7 +76,11 @@
   let linkMeshes = {};
   let rodGroups = {};
   let elementGroups = {};
+  let propGroups = {};
+  let deformableBeamGroups = {};
   let dynamicTargetRod = null;
+  let cadCache = {};
+  let livePills = { disp: null, props: null, reactions: null, moment: null };
   let pathGroup = null;
   let pathActiveLine = null;
   let framePositions = [];
@@ -269,6 +273,103 @@
     g.userData.outline.material.color.copy(linCol(tone.body));
   }
 
+  function makePropGroup(p) {
+    const g = new THREE.Group();
+    const base = new THREE.Vector3(p.base[0], p.base[1], p.base[2]);
+    const top = new THREE.Vector3(p.top[0], p.top[1], p.top[2]);
+    const h = Math.max(0.01, base.distanceTo(top));
+    const mid = base.clone().add(top).multiplyScalar(0.5);
+
+    const active = new THREE.Group();
+    const shaftGeo = new THREE.CylinderGeometry(0.0055, 0.0055, h, 14);
+    shaftGeo.rotateX(Math.PI / 2);
+    const shaftMat = new THREE.MeshStandardMaterial({ color: linCol(PALETTE.detail), roughness: 0.84, metalness: 0.12 });
+    const shaft = new THREE.Mesh(shaftGeo, shaftMat);
+    shaft.position.copy(mid);
+    active.add(shaft);
+
+    const footGeo = new THREE.BoxGeometry(0.036, 0.036, 0.008);
+    const footMat = new THREE.MeshStandardMaterial({ color: linCol(PALETTE.edge), roughness: 0.88, metalness: 0.08 });
+    const foot = new THREE.Mesh(footGeo, footMat);
+    foot.position.set(base.x, base.y, base.z + 0.004);
+    active.add(foot);
+
+    const collarGeo = new THREE.TorusGeometry(0.012, 0.0028, 10, 24);
+    const collarMat = new THREE.MeshStandardMaterial({
+      color: linCol(PALETTE.ultramarine),
+      emissive: linCol(PALETTE.ultramarine),
+      emissiveIntensity: 0.18,
+      roughness: 0.65,
+    });
+    const collar = new THREE.Mesh(collarGeo, collarMat);
+    collar.position.set(top.x, top.y, top.z - 0.014);
+    active.add(collar);
+    g.add(active);
+
+    // Released prop: ghosted outline-only vertical hairline in PALETTE.line at 0.35 opacity
+    const released = new THREE.Group();
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute("position", new THREE.Float32BufferAttribute([base.x, base.y, base.z, top.x, top.y, top.z], 3));
+    const lineMat = new THREE.LineBasicMaterial({ color: linCol(PALETTE.line), transparent: true, opacity: 0.38 });
+    released.add(new THREE.Line(lineGeo, lineMat));
+    released.visible = false;
+    g.add(released);
+
+    g.userData = { active, released };
+    return g;
+  }
+
+  function makeDeformableBeam(cfg) {
+    const g = new THREE.Group();
+    // 1) Undeformed reference beam (subtle outline-only hairline)
+    const refGeo = new THREE.BufferGeometry();
+    const s = cfg.start, e = cfg.end;
+    const r = cfg.radius || 0.015;
+    const hlPts = [
+      s[0], s[1], s[2], e[0], e[1], e[2],
+      s[0], s[1], s[2] + r, e[0], e[1], e[2] + r,
+      s[0], s[1], s[2] - r, e[0], e[1], e[2] - r,
+    ];
+    refGeo.setAttribute("position", new THREE.Float32BufferAttribute(hlPts, 3));
+    const refMat = new THREE.LineBasicMaterial({ color: linCol(PALETTE.line), transparent: true, opacity: 0.55 });
+    g.add(new THREE.LineSegments(refGeo, refMat));
+
+    // 2) Live deformed beam tube in unified existing structural element tone
+    const tone = elementTone(cfg.role || "existing");
+    const mat = new THREE.MeshStandardMaterial({
+      color: linCol(tone.body),
+      roughness: 0.88,
+      metalness: 0.04,
+    });
+    const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(s[0], s[1], s[2]), new THREE.Vector3(e[0], e[1], e[2])]);
+    const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, r, 16, false), mat);
+    g.add(mesh);
+    g.userData = { mesh, radius: r };
+    return g;
+  }
+
+  function updateDeformableBeam(g, pts) {
+    if (!g || !pts || pts.length < 2) return;
+    const vecs = pts.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
+    const curve = new THREE.CatmullRomCurve3(vecs);
+    const oldGeo = g.userData.mesh.geometry;
+    g.userData.mesh.geometry = new THREE.TubeGeometry(curve, 40, g.userData.radius, 16, false);
+    if (oldGeo) oldGeo.dispose();
+  }
+
+  function loadCadBundle(bundle) {
+    const key = bundle.manifest + "|" + bundle.binary;
+    if (cadCache[key]) return Promise.resolve(cadCache[key]);
+    return Promise.all([
+      fetch(bundle.manifest).then((r) => { if (!r.ok) throw new Error("CAD manifest HTTP " + r.status); return r.json(); }),
+      fetch(bundle.binary).then((r) => { if (!r.ok) throw new Error("CAD binary HTTP " + r.status); return r.arrayBuffer(); }),
+    ]).then(([parts, buf]) => {
+      const result = { parts, buf };
+      cadCache[key] = result;
+      return result;
+    });
+  }
+
   function orientRod(group, pt, ax) {
     group.position.set(pt[0], pt[1], pt[2]);
     const dir = new THREE.Vector3(ax[0], ax[1], ax[2]).normalize();
@@ -415,31 +516,39 @@
     clampEls = Array.from(elClamps.querySelectorAll(".clamp-tag"));
   }
 
-  function renderStructuralPills(st) {
+  function renderStructuralPills(st, hasProps, hasLiveBeam) {
     elStructPills.innerHTML = "";
+    livePills = { disp: null, props: null, reactions: null, moment: null };
     if (!st) return;
     const addPill = (text, cls) => {
       const el = document.createElement("span");
       el.className = "struct-pill" + (cls ? " " + cls : "");
       el.textContent = text;
       elStructPills.appendChild(el);
+      return el;
     };
     if (st.section) addPill(st.section, "");
-    if (typeof st.totalReactionN === "number" && st.totalReactionN > 0) {
-      addPill("REACTIONS " + st.totalReactionN.toFixed(1) + " N", "");
+    if (typeof st.deformScale === "number" && st.deformScale > 1) {
+      addPill("DEFORM ×" + st.deformScale, "accent");
     }
     if (typeof st.peakDisplacementMm === "number" && st.peakDisplacementMm > 0) {
-      addPill("PEAK DISP " + st.peakDisplacementMm.toFixed(2) + " MM", "accent");
+      livePills.disp = addPill("DISP " + st.peakDisplacementMm.toFixed(2) + " MM", "accent");
     }
-    if (typeof st.propsActive === "number" && st.propsActive > 0) {
-      addPill("PROPS ACTIVE · " + st.propsActive, "accent");
+    if (hasLiveBeam) {
+      livePills.reactions = addPill("R_A — · R_B —", "");
+      livePills.moment = addPill("M — N·M", "");
+    } else if (typeof st.totalReactionN === "number" && st.totalReactionN > 0) {
+      addPill("REACTIONS " + st.totalReactionN.toFixed(1) + " N", "");
+    }
+    if (hasProps) {
+      livePills.props = addPill("PROPS ACTIVE · M · T1 · T2", "accent");
     }
     if (typeof st.minElementClearanceMm === "number") {
       addPill("CLEARANCE +" + st.minElementClearanceMm.toFixed(1) + " MM · 0 COLLISIONS", "nominal");
     }
   }
 
-  function mountScene(data) {
+  function mountScene(data, cadData) {
     ensureRenderer();
     if (sceneRoot) {
       scene.remove(sceneRoot);
@@ -451,12 +560,18 @@
     linkMeshes = {};
     rodGroups = {};
     elementGroups = {};
+    propGroups = {};
+    deformableBeamGroups = {};
     dynamicTargetRod = null;
     pathActiveLine = null;
     framePositions = [];
 
     renderGripperTags(data.grippers);
-    renderStructuralPills(data.structural);
+    renderStructuralPills(
+      data.structural,
+      Array.isArray(data.props) && data.props.length > 0,
+      Array.isArray(data.deformableBeams) && data.deformableBeams.length > 0
+    );
 
     const rp = data.refPlane || { center: [0, 0, 0], halfSize: 1.5 };
     sceneRoot.add(buildFloorGrid(rp.center || [0, 0, 0], rp.halfSize || 1.5));
@@ -516,6 +631,70 @@
         hl.matrix.copy(M);
         hl.matrixWorldNeedsUpdate = true;
         sceneRoot.add(hl);
+      }
+    }
+
+    // Temporary support props (M, T1, T2)
+    for (const p of data.props || []) {
+      const pg = makePropGroup(p);
+      sceneRoot.add(pg);
+      propGroups[p.nodeId] = pg;
+    }
+
+    // Deformable structural beams (undeformed hairline + live curved tube)
+    for (const db of data.deformableBeams || []) {
+      const bg = makeDeformableBeam(db);
+      sceneRoot.add(bg);
+      deformableBeamGroups[db.name] = bg;
+    }
+
+    // Articulated binary CAD bundle (e.g. UR10e + Robotiq 2F-85 from ur10e-data/links.bin)
+    if (cadData && cadData.parts && cadData.buf) {
+      let byteOff = 0;
+      for (const part of cadData.parts) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(cadData.buf, byteOff, part.vertices * 3), 3));
+        byteOff += part.vertices * 12;
+        geo.setIndex(new THREE.BufferAttribute(new Uint32Array(cadData.buf, byteOff, part.indices), 1));
+        byteOff += part.indices * 4;
+        geo.computeVertexNormals();
+
+        const isGrip = part.name.startsWith("robotiq_");
+        const isJoint = /shoulder|wrist_2|knuckle/.test(part.name);
+        const bodyColor = isGrip
+          ? (part.name.includes("finger") ? PALETTE.detail : PALETTE.joint)
+          : (isJoint ? PALETTE.joint : PALETTE.edge);
+
+        const baseMat = new THREE.MeshStandardMaterial({
+          color: linCol(bodyColor),
+          roughness: isGrip ? 0.78 : 0.82,
+          metalness: 0.14,
+        });
+        const lockMat = new THREE.MeshStandardMaterial({
+          color: linCol(PALETTE.ultramarine),
+          emissive: linCol(PALETTE.ultramarine),
+          emissiveIntensity: 0.16,
+          roughness: 0.68,
+          metalness: 0.10,
+        });
+
+        const grp = new THREE.Group();
+        grp.matrixAutoUpdate = false;
+        const mesh = new THREE.Mesh(geo, baseMat);
+        grp.add(mesh);
+        sceneRoot.add(grp);
+
+        if (!linkMeshes[part.name]) linkMeshes[part.name] = [];
+        linkMeshes[part.name].push({
+          group: grp,
+          mesh,
+          baseMat,
+          lockMat,
+          edgeLines: null,
+          baseEdgeMat: null,
+          lockEdgeMat: null,
+          jawKey: isGrip ? "gripper" : null,
+        });
       }
     }
 
@@ -701,6 +880,42 @@
       }
     }
 
+    if (fr.activeProps && Object.keys(propGroups).length > 0) {
+      const act = new Set(fr.activeProps);
+      for (const [nid, pg] of Object.entries(propGroups)) {
+        const isOn = act.has(nid);
+        pg.userData.active.visible = isOn;
+        pg.userData.released.visible = !isOn;
+      }
+      if (livePills.props) {
+        if (fr.activeProps.length > 0) {
+          livePills.props.textContent = "PROPS ACTIVE · " + fr.activeProps.join(" · ");
+          livePills.props.classList.add("accent");
+        } else {
+          livePills.props.textContent = "PROPS RELEASED · BARE FRAME";
+          livePills.props.classList.remove("accent");
+        }
+      }
+    }
+
+    if (fr.deformedBeams) {
+      for (const [name, pts] of Object.entries(fr.deformedBeams)) {
+        updateDeformableBeam(deformableBeamGroups[name], pts);
+      }
+    }
+
+    if (fr.telemetry) {
+      if (livePills.disp && typeof fr.telemetry.displacementMm === "number") {
+        livePills.disp.textContent = "DISP " + fr.telemetry.displacementMm.toFixed(2) + " MM";
+      }
+      if (livePills.reactions && typeof fr.telemetry.reactionAN === "number") {
+        livePills.reactions.textContent = "R_A " + fr.telemetry.reactionAN.toFixed(1) + " N · R_B " + fr.telemetry.reactionBN.toFixed(1) + " N";
+      }
+      if (livePills.moment && typeof fr.telemetry.momentNm === "number") {
+        livePills.moment.textContent = "M " + fr.telemetry.momentNm.toFixed(2) + " N·M";
+      }
+    }
+
     if (pathActiveLine) {
       pathActiveLine.geometry.setDrawRange(0, Math.min(framePositions.length, STATE.idx + 1));
     }
@@ -835,8 +1050,8 @@
     const ex = EXAMPLES.find((e) => e.id === id) || EXAMPLES[0];
     STATE.exampleId = ex.id;
     for (const b of exampleBtns) b.classList.toggle("active", b.dataset.example === ex.id);
-    elHeaderTitle.textContent = "Motus.NET · " + ex.title;
-    elHeaderTitle.title = "Motus.NET · " + ex.title;
+    elHeaderTitle.textContent = "Motus.NET";
+    elHeaderTitle.title = "Motus.NET";
 
     if (pushUrl && window.history && window.history.replaceState) {
       const u = new URL(location.href);
@@ -854,8 +1069,15 @@
         return res.json();
       })
       .then((data) => {
-        if (seq !== loadSeq) return;
-        mountScene(data);
+        if (seq !== loadSeq) return null;
+        if (data.cadBundle) {
+          return loadCadBundle(data.cadBundle).then((cad) => ({ data, cad }));
+        }
+        return { data, cad: null };
+      })
+      .then((res) => {
+        if (!res || seq !== loadSeq) return;
+        mountScene(res.data, res.cad);
         if (!started) {
           started = true;
           requestAnimationFrame(tick);
