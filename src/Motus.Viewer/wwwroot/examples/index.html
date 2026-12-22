@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="andura-states" content="normal" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Motus.NET · Structural Examples Viewer</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="../favicon.png" />
+  <link rel="icon" type="image/svg+xml" sizes="any" href="../motus-badge.svg" />
+  <link rel="stylesheet" href="../css/andura/andura-fonts.css" />
+  <link rel="stylesheet" href="andura.css" />
+  <link rel="stylesheet" href="viewer.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="top-bar">
+      <a class="brand" href="../bamboo-truss/" title="Open interactive Motus.NET viewer">
+        <img class="brand-logo" src="../motus-badge.svg" alt="Motus.NET" width="24" height="24" />
+      </a>
+      <span class="h1 trunc" id="header-title" title="Motus.NET">Motus.NET</span>
+      <span class="facts">
+        <span class="fact">
+          <span class="label">GRIPPERS</span>
+          <span class="clamps" id="clamps" aria-label="Engaged grippers"></span>
+        </span>
+        <span class="fact phone-hide">
+          <span class="label">FRAME</span>
+          <span class="fact-val" id="frame-readout">001 / 000</span>
+        </span>
+        <span class="fact phone-hide">
+          <span class="label">SOURCE</span>
+          <span class="fact-val">PREPLANNED</span>
+        </span>
+      </span>
+    </header>
+
+    <main class="viewport" aria-label="3D structural assembly trajectory viewer">
+      <canvas id="gl"></canvas>
+
+      <div class="hud-top">
+        <div class="hud-top-left">
+          <div class="phase-readout">
+            <span class="phase-stage" id="stage-readout">Loading</span>
+            <span class="label phone-hide" id="phase-readout">MOTUS.NET</span>
+          </div>
+          <div class="struct-pills" id="struct-pills" aria-label="Structural verification telemetry"></div>
+          <div class="gradient-legend hidden" id="gradient-legend" aria-label="Deflection color scale">
+            <span class="gradient-val">0.0</span>
+            <span class="gradient-bar" aria-hidden="true"></span>
+            <span class="gradient-val" id="gradient-max">4.9 MM</span>
+          </div>
+        </div>
+        <div class="example-bar" id="example-bar" role="group" aria-label="Preplanned structural examples"></div>
+      </div>
+
+      <div class="hud-bottom">
+        <div class="view-bar" role="group" aria-label="Camera views">
+          <button type="button" class="btn hit btn-compact active" data-view="iso">ISO</button>
+          <button type="button" class="btn hit btn-compact" data-view="front">FRONT</button>
+          <button type="button" class="btn hit btn-compact" data-view="top">TOP</button>
+          <button type="button" class="btn hit btn-compact" id="btn-path" aria-pressed="true">PATH</button>
+          <button type="button" class="btn hit btn-compact hidden" id="btn-gradient" aria-pressed="true">GRADIENT</button>
+          <button type="button" class="btn hit btn-compact hidden" id="btn-props" aria-pressed="true">PROPS</button>
+        </div>
+        <span class="label hint-line phone-hide">DRAG ORBIT · RIGHT-DRAG PAN · WHEEL ZOOM · SPACE PLAY · ARROWS STEP · R RESET</span>
+      </div>
+
+      <div class="status-overlay" id="status-overlay">
+        <span class="label" id="status-text">LOADING PREPLANNED SCENE</span>
+      </div>
+    </main>
+
+    <footer class="foot" aria-label="Playback controls">
+      <div class="transport">
+        <button type="button" class="btn hit" id="btn-play" aria-label="Play or pause">PLAY</button>
+        <button type="button" class="btn hit btn-compact" id="btn-prev" aria-label="Previous frame">-1</button>
+        <button type="button" class="btn hit btn-compact" id="btn-next" aria-label="Next frame">+1</button>
+      </div>
+
+      <div class="timeline-wrap">
+        <div class="timeline-meta">
+          <span class="label trunc" id="task-readout">TASK 1 / 1</span>
+          <span class="label" id="time-readout">00:00 / 00:00 · 30 FPS</span>
+        </div>
+        <div class="scrubber-box">
+          <div class="task-track" id="task-track" aria-hidden="true"></div>
+          <div class="playhead" id="playhead" aria-hidden="true"></div>
+          <input type="range" class="scrubber" id="scrubber" min="0" max="0" value="0" step="1" aria-label="Timeline frame" />
+        </div>
+      </div>
+
+      <div class="speed-group phone-hide" role="group" aria-label="Playback speed">
+        <button type="button" class="btn hit btn-compact" data-speed="0.5">0.5x</button>
+        <button type="button" class="btn hit btn-compact active" data-speed="1">1x</button>
+        <button type="button" class="btn hit btn-compact" data-speed="2">2x</button>
+      </div>
+    </footer>
+  </div>
+
+  <script src="../lib/three/three.min.js"></script>
+  <script src="viewer.js"></script>
+</body>
+</html>

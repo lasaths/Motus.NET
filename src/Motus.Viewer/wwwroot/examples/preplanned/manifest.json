@@ -1,0 +1,30 @@
+[
+  {
+    "id": "portal-frame-place",
+    "label": "PORTAL BAY",
+    "title": "UR10e \u00b7 Steel Portal Bay",
+    "subtitle": "IPN 120 lintel placement \u00b7 Articulated UR10e + 2F-85 CAD",
+    "file": "preplanned/portal-frame-place.json"
+  },
+  {
+    "id": "warren-truss",
+    "label": "WARREN TRUSS",
+    "title": "Bamboo Warren Truss \u00b7 7 Members",
+    "subtitle": "7-member Warren truss over pit \u00b7 Pin A / Roller D \u00b7 Props M, T1, T2",
+    "file": "preplanned/warren-truss.json"
+  },
+  {
+    "id": "pinned-beam-sweep",
+    "label": "BEAM FLEX",
+    "title": "Pinned Beam \u00b7 Circular Sweep",
+    "subtitle": "Simply-supported \u00d830 mm bamboo beam \u00b7 Live Euler-Bernoulli flex",
+    "file": "preplanned/pinned-beam-sweep.json"
+  },
+  {
+    "id": "bamboo-bay-place",
+    "label": "BAY PLACE",
+    "title": "Bamboo Arm \u00b7 Bay Placement",
+    "subtitle": "5-DOF articulated arm \u00b7 Host pole & carried strut",
+    "file": "preplanned/bamboo-bay-place.json"
+  }
+]

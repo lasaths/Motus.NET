@@ -210,7 +210,7 @@ with sync_playwright() as pw:
                     page.screenshot(path=f"{output}/bamboo-truss-phone-acknowledged.png")
                     page.locator(".tl-controls button:last-of-type").click()
                     alarm.wait_for(state="hidden")
-            assert page.locator(".demo-links a").count() == 2
+            assert page.locator(".demo-links a").count() == 3
             toggle.click()
             first_field.wait_for(state="hidden")
         if route in ("bamboo", "bamboo-truss"):
@@ -249,4 +249,18 @@ with sync_playwright() as pw:
         page.locator('.example-switcher:not([open])').wait_for()
         page.close()
         print(f"examples: all three scenes reachable from the header at {width}px")
+    for scene_id in ("portal-frame-place", "warren-truss", "pinned-beam-sweep", "bamboo-bay-place"):
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        page.goto(f"{base}/examples/?scene={scene_id}")
+        page.wait_for_function("document.querySelector('#status-overlay')?.classList.contains('hidden')")
+        page.wait_for_function("document.querySelectorAll('#example-bar [data-example]').length >= 3")
+        page.wait_for_function("document.querySelectorAll('#task-track .task-seg').length >= 4")
+        assert not errors, f"examples/?scene={scene_id} errors: {errors}"
+        if scene_id == "portal-frame-place":
+            page.screenshot(path=f"{output}/examples-portal-frame-place.png")
+        page.close()
+        print(f"examples/?scene={scene_id}: rendered, segmented timeline and switcher OK")
     browser.close()
