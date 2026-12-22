@@ -85,6 +85,8 @@ body { display: flex; overflow: hidden; font-family: var(--andura-font-family-sa
 .top { height: calc(var(--top) * var(--s)); flex: none; display: flex; align-items: center; gap: var(--andura-space-24); padding: 0 var(--m); min-width: 0; }
 .brand { display: flex; align-items: center; flex: none; color: var(--andura-color-text); }
 .brand .mark { width: var(--andura-size-logo); height: var(--andura-size-logo); display: block; }
+.brand, .brand:link, .brand:visited, .brand:hover, .brand:active { text-decoration: none; color: var(--andura-color-text); }
+.brand:focus-visible { outline: 1px solid var(--andura-color-text); outline-offset: 2px; }
 .compact-title { display: none; }
 .top .facts { margin-left: auto; display: flex; gap: var(--andura-space-24); flex: none; }
 .example-switcher { position: relative; flex: none; z-index: 3; }

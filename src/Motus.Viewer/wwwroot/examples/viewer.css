@@ -133,6 +133,9 @@ html, body {
   flex: 0 0 auto;
 }
 
+.brand, .brand:link, .brand:visited, .brand:hover, .brand:active { text-decoration: none; color: inherit; }
+.brand:focus-visible { outline: 1px solid var(--andura-color-text); outline-offset: 2px; }
+
 .brand-logo {
   display: block;
   height: var(--andura-space-24);
