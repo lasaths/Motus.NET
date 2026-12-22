@@ -20,7 +20,7 @@
       <span class="h1 trunc" id="header-title" title="Motus.NET">Motus.NET</span>
       <span class="facts">
         <span class="fact">
-          <span class="label">GRIPPERS</span>
+          <span class="label phone-hide">GRIPPERS</span>
           <span class="clamps" id="clamps" aria-label="Engaged grippers"></span>
         </span>
         <span class="fact phone-hide">
@@ -35,13 +35,25 @@
     </header>
 
     <main class="viewport" aria-label="3D structural assembly trajectory viewer">
-      <canvas id="gl"></canvas>
+      <div class="canvas-stage" id="canvas-stage">
+        <canvas id="gl"></canvas>
+        <div class="status-overlay" id="status-overlay">
+          <span class="label" id="status-text">LOADING PREPLANNED SCENE</span>
+        </div>
+      </div>
 
       <div class="hud-top">
         <div class="hud-top-left">
           <div class="phase-readout">
             <span class="phase-stage" id="stage-readout">Loading</span>
             <span class="label phone-hide" id="phase-readout">MOTUS.NET</span>
+            <div class="scene-menu-wrap" id="scene-menu-wrap">
+              <button type="button" class="btn hit btn-compact scene-menu-btn" id="scene-menu-btn" aria-haspopup="listbox" aria-expanded="false">
+                <span id="scene-menu-label">PORTAL BAY</span>
+                <span class="scene-menu-caret" aria-hidden="true">▾</span>
+              </button>
+              <div class="scene-menu hidden" id="scene-menu" role="listbox" aria-label="Select preplanned structural example"></div>
+            </div>
           </div>
           <div class="struct-pills" id="struct-pills" aria-label="Structural verification telemetry"></div>
           <div class="gradient-legend hidden" id="gradient-legend" aria-label="Deflection color scale">
@@ -65,9 +77,6 @@
         <span class="label hint-line phone-hide">DRAG ORBIT · RIGHT-DRAG PAN · WHEEL ZOOM · SPACE PLAY · ARROWS STEP · R RESET</span>
       </div>
 
-      <div class="status-overlay" id="status-overlay">
-        <span class="label" id="status-text">LOADING PREPLANNED SCENE</span>
-      </div>
     </main>
 
     <footer class="foot" aria-label="Playback controls">
@@ -80,9 +89,9 @@
       <div class="timeline-wrap">
         <div class="timeline-meta">
           <span class="label trunc" id="task-readout">TASK 1 / 1</span>
-          <span class="label" id="time-readout">00:00 / 00:00 · 30 FPS</span>
+          <span class="label time-meta" id="time-readout">00:00 / 00:00 · 30 FPS</span>
         </div>
-        <div class="scrubber-box">
+        <div class="scrubber-box" id="scrubber-box">
           <div class="task-track" id="task-track" aria-hidden="true"></div>
           <div class="playhead" id="playhead" aria-hidden="true"></div>
           <input type="range" class="scrubber" id="scrubber" min="0" max="0" value="0" step="1" aria-label="Timeline frame" />
