@@ -48,6 +48,10 @@
   const elPrev = document.getElementById("btn-prev");
   const elNext = document.getElementById("btn-next");
   const elPath = document.getElementById("btn-path");
+  const elGradient = document.getElementById("btn-gradient");
+  const elProps = document.getElementById("btn-props");
+  const elGradientLegend = document.getElementById("gradient-legend");
+  const elGradientMax = document.getElementById("gradient-max");
   const elScrubber = document.getElementById("scrubber");
   const elTaskTrack = document.getElementById("task-track");
   const elPlayhead = document.getElementById("playhead");
@@ -94,6 +98,8 @@
     playing: true,
     speed: 1,
     showPath: true,
+    showGradient: true,
+    showProps: true,
     acc: 0,
     lastTs: 0,
     activeView: "iso",
@@ -319,6 +325,31 @@
     return g;
   }
 
+  // ANDURA-compatible sequential deflection color ramp:
+  // 0.00 Neutral Ash #7A808A -> 0.35 Ultramarine #3A3CFF -> 0.72 Caution Amber #F0963A -> 1.00 Vermilion #E64A19
+  const DEFL_STOPS = [
+    { t: 0.00, r: 0x7A / 255, g: 0x80 / 255, b: 0x8A / 255 },
+    { t: 0.35, r: 0x3A / 255, g: 0x3C / 255, b: 0xFF / 255 },
+    { t: 0.72, r: 0xF0 / 255, g: 0x96 / 255, b: 0x3A / 255 },
+    { t: 1.00, r: 0xE6 / 255, g: 0x4A / 255, b: 0x19 / 255 },
+  ];
+  const _tmpCol = new THREE.Color();
+
+  function sampleDeflColorLinear(t) {
+    const u = Math.max(0, Math.min(1, t));
+    let a = DEFL_STOPS[0], b = DEFL_STOPS[DEFL_STOPS.length - 1];
+    for (let k = 0; k < DEFL_STOPS.length - 1; k++) {
+      if (u <= DEFL_STOPS[k + 1].t) {
+        a = DEFL_STOPS[k];
+        b = DEFL_STOPS[k + 1];
+        break;
+      }
+    }
+    const f = b.t > a.t ? (u - a.t) / (b.t - a.t) : 0;
+    _tmpCol.setRGB(a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f).convertSRGBToLinear();
+    return _tmpCol;
+  }
+
   function makeDeformableBeam(cfg) {
     const g = new THREE.Group();
     // 1) Undeformed reference beam (subtle outline-only hairline)
@@ -334,26 +365,83 @@
     const refMat = new THREE.LineBasicMaterial({ color: linCol(PALETTE.line), transparent: true, opacity: 0.55 });
     g.add(new THREE.LineSegments(refGeo, refMat));
 
-    // 2) Live deformed beam tube in unified existing structural element tone
+    // 2) Live deformed beam tube with switchable solid structural tone vs per-vertex deflection gradient
     const tone = elementTone(cfg.role || "existing");
-    const mat = new THREE.MeshStandardMaterial({
+    const solidMat = new THREE.MeshStandardMaterial({
       color: linCol(tone.body),
       roughness: 0.88,
       metalness: 0.04,
     });
+    const gradientMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.72,
+      metalness: 0.06,
+    });
     const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(s[0], s[1], s[2]), new THREE.Vector3(e[0], e[1], e[2])]);
-    const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, r, 16, false), mat);
+    const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, r, 16, false), STATE.showGradient ? gradientMat : solidMat);
     g.add(mesh);
-    g.userData = { mesh, radius: r };
+    g.userData = {
+      mesh,
+      solidMat,
+      gradientMat,
+      radius: r,
+      start: new THREE.Vector3(s[0], s[1], s[2]),
+      end: new THREE.Vector3(e[0], e[1], e[2]),
+      deformScale: cfg.deformScale || 15,
+      maxDeflectionMm: cfg.maxDeflectionMm || 5.0,
+    };
     return g;
   }
 
-  function updateDeformableBeam(g, pts) {
+  function updateDeformableBeam(g, pts, valsMm, useGradient) {
     if (!g || !pts || pts.length < 2) return;
+    const tubularSegs = 48;
+    const radialSegs = 16;
     const vecs = pts.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
     const curve = new THREE.CatmullRomCurve3(vecs);
+    const geo = new THREE.TubeGeometry(curve, tubularSegs, g.userData.radius, radialSegs, false);
+
+    if (useGradient) {
+      const maxMm = Math.max(0.01, g.userData.maxDeflectionMm || 5.0);
+      const count = geo.attributes.position.count;
+      const colors = new Float32Array(count * 3);
+      const rings = tubularSegs + 1;
+      const perRing = radialSegs + 1;
+      const hasVals = Array.isArray(valsMm) && valsMm.length >= 2;
+      const refPt = new THREE.Vector3();
+
+      for (let i = 0; i < rings; i++) {
+        const u = i / tubularSegs;
+        let mm = 0;
+        if (hasVals) {
+          const pos = u * (valsMm.length - 1);
+          const idx0 = Math.floor(pos);
+          const idx1 = Math.min(valsMm.length - 1, idx0 + 1);
+          const frac = pos - idx0;
+          mm = valsMm[idx0] * (1 - frac) + valsMm[idx1] * frac;
+        } else {
+          const p = curve.getPoint(u);
+          refPt.lerpVectors(g.userData.start, g.userData.end, u);
+          mm = (p.distanceTo(refPt) / g.userData.deformScale) * 1000.0;
+        }
+        const c = sampleDeflColorLinear(mm / maxMm);
+        const base = i * perRing;
+        for (let j = 0; j < perRing; j++) {
+          const v = (base + j) * 3;
+          colors[v] = c.r;
+          colors[v + 1] = c.g;
+          colors[v + 2] = c.b;
+        }
+      }
+      geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+      g.userData.mesh.material = g.userData.gradientMat;
+    } else {
+      g.userData.mesh.material = g.userData.solidMat;
+    }
+
     const oldGeo = g.userData.mesh.geometry;
-    g.userData.mesh.geometry = new THREE.TubeGeometry(curve, 40, g.userData.radius, 16, false);
+    g.userData.mesh.geometry = geo;
     if (oldGeo) oldGeo.dispose();
   }
 
@@ -635,17 +723,37 @@
     }
 
     // Temporary support props (M, T1, T2)
+    const hasProps = Array.isArray(data.props) && data.props.length > 0;
+    STATE.showProps = true;
     for (const p of data.props || []) {
       const pg = makePropGroup(p);
       sceneRoot.add(pg);
       propGroups[p.nodeId] = pg;
     }
+    if (elProps) {
+      elProps.classList.toggle("hidden", !hasProps);
+      elProps.classList.toggle("active", STATE.showProps);
+      elProps.setAttribute("aria-pressed", String(STATE.showProps));
+    }
 
     // Deformable structural beams (undeformed hairline + live curved tube)
+    const hasDefBeams = Array.isArray(data.deformableBeams) && data.deformableBeams.length > 0;
+    STATE.showGradient = true;
+    let peakLegendMm = 0;
     for (const db of data.deformableBeams || []) {
       const bg = makeDeformableBeam(db);
       sceneRoot.add(bg);
       deformableBeamGroups[db.name] = bg;
+      peakLegendMm = Math.max(peakLegendMm, db.maxDeflectionMm || (data.structural && data.structural.peakDisplacementMm) || 5.0);
+    }
+    if (elGradient) {
+      elGradient.classList.toggle("hidden", !hasDefBeams);
+      elGradient.classList.toggle("active", STATE.showGradient);
+      elGradient.setAttribute("aria-pressed", String(STATE.showGradient));
+    }
+    if (elGradientLegend) {
+      elGradientLegend.classList.toggle("hidden", !(hasDefBeams && STATE.showGradient));
+      if (elGradientMax && peakLegendMm > 0) elGradientMax.textContent = peakLegendMm.toFixed(1) + " MM";
     }
 
     // Articulated binary CAD bundle (e.g. UR10e + Robotiq 2F-85 from ur10e-data/links.bin)
@@ -883,12 +991,16 @@
     if (fr.activeProps && Object.keys(propGroups).length > 0) {
       const act = new Set(fr.activeProps);
       for (const [nid, pg] of Object.entries(propGroups)) {
+        pg.visible = STATE.showProps;
         const isOn = act.has(nid);
         pg.userData.active.visible = isOn;
         pg.userData.released.visible = !isOn;
       }
       if (livePills.props) {
-        if (fr.activeProps.length > 0) {
+        if (!STATE.showProps) {
+          livePills.props.textContent = "PROPS HIDDEN";
+          livePills.props.classList.remove("accent");
+        } else if (fr.activeProps.length > 0) {
           livePills.props.textContent = "PROPS ACTIVE · " + fr.activeProps.join(" · ");
           livePills.props.classList.add("accent");
         } else {
@@ -899,8 +1011,9 @@
     }
 
     if (fr.deformedBeams) {
+      const valsMap = fr.deformedBeamValues || {};
       for (const [name, pts] of Object.entries(fr.deformedBeams)) {
-        updateDeformableBeam(deformableBeamGroups[name], pts);
+        updateDeformableBeam(deformableBeamGroups[name], pts, valsMap[name], STATE.showGradient);
       }
     }
 
@@ -1176,6 +1289,28 @@
     }
   });
   elPath.classList.toggle("active", STATE.showPath);
+
+  if (elGradient) {
+    elGradient.addEventListener("click", () => {
+      STATE.showGradient = !STATE.showGradient;
+      elGradient.classList.toggle("active", STATE.showGradient);
+      elGradient.setAttribute("aria-pressed", String(STATE.showGradient));
+      if (elGradientLegend) {
+        const hasDef = Object.keys(deformableBeamGroups).length > 0;
+        elGradientLegend.classList.toggle("hidden", !(hasDef && STATE.showGradient));
+      }
+      if (DATA) applyTimelineIndex(STATE.idx);
+    });
+  }
+
+  if (elProps) {
+    elProps.addEventListener("click", () => {
+      STATE.showProps = !STATE.showProps;
+      elProps.classList.toggle("active", STATE.showProps);
+      elProps.setAttribute("aria-pressed", String(STATE.showProps));
+      if (DATA) applyTimelineIndex(STATE.idx);
+    });
+  }
 
   for (const b of viewBtns) b.addEventListener("click", () => setViewPreset(b.dataset.view));
   for (const b of speedBtns) {

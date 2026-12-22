@@ -44,6 +44,12 @@
             <span class="label phone-hide" id="phase-readout">MOTUS.NET</span>
           </div>
           <div class="struct-pills" id="struct-pills" aria-label="Structural verification telemetry"></div>
+          <div class="gradient-legend hidden" id="gradient-legend" aria-label="Deflection color scale">
+            <span class="label">DEFLECTION</span>
+            <span class="gradient-val">0.0 MM</span>
+            <span class="gradient-bar" aria-hidden="true"></span>
+            <span class="gradient-val" id="gradient-max">4.9 MM</span>
+          </div>
         </div>
         <div class="example-bar" id="example-bar" role="group" aria-label="Preplanned structural examples"></div>
       </div>
@@ -54,6 +60,8 @@
           <button type="button" class="btn hit btn-compact" data-view="front">FRONT</button>
           <button type="button" class="btn hit btn-compact" data-view="top">TOP</button>
           <button type="button" class="btn hit btn-compact" id="btn-path" aria-pressed="true">PATH</button>
+          <button type="button" class="btn hit btn-compact hidden" id="btn-gradient" aria-pressed="true">GRADIENT</button>
+          <button type="button" class="btn hit btn-compact hidden" id="btn-props" aria-pressed="true">PROPS</button>
         </div>
         <span class="label hint-line phone-hide">DRAG ORBIT · RIGHT-DRAG PAN · WHEEL ZOOM · SPACE PLAY · ARROWS STEP · R RESET</span>
       </div>

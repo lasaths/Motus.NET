@@ -251,7 +251,12 @@ html, body {
   display: flex;
   align-items: center;
   gap: var(--andura-space-8);
+  flex-shrink: 0;
   pointer-events: auto;
+}
+
+.hidden {
+  display: none !important;
 }
 
 .hud-bottom {
@@ -330,6 +335,7 @@ html, body {
   letter-spacing: var(--andura-type-label-tracking);
   text-transform: uppercase;
   font-variant-numeric: tabular-nums slashed-zero;
+  white-space: nowrap;
   cursor: pointer;
   transition: opacity var(--dur-fast) var(--andura-motion-easing-out);
 }
@@ -557,4 +563,34 @@ html, body {
   .struct-pills {
     gap: var(--andura-space-4);
   }
+}
+
+.gradient-legend {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--andura-space-8);
+  padding: 3px var(--andura-space-8);
+  background: var(--andura-color-surface);
+  border: 1px solid var(--andura-color-line);
+  pointer-events: auto;
+}
+
+.gradient-val {
+  font-family: var(--andura-font-family-mono);
+  font-size: var(--label-fs);
+  line-height: var(--label-lh);
+  font-weight: var(--andura-font-weight-medium);
+  letter-spacing: var(--andura-type-label-tracking);
+  color: var(--andura-color-text);
+  font-variant-numeric: tabular-nums slashed-zero;
+  white-space: nowrap;
+}
+
+.gradient-bar {
+  display: inline-block;
+  width: 96px;
+  height: 6px;
+  background: linear-gradient(90deg, #7A808A 0%, #3A3CFF 35%, #F0963A 72%, #E64A19 100%);
+  border: 1px solid var(--andura-color-line);
 }

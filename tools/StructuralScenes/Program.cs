@@ -653,9 +653,10 @@ static class PinnedBeamSweepScene
         // 5-link articulated arm visuals (identical to BambooIcdCell URDF boxes)
         var visuals = new (string Link, double Sx, double Sy, double Sz, double Ox, double Oy, double Oz, string Role)[]
         {
-            ("mount",  0.012, 0.014, 0.016, 0, -0.015, 0, "chassis_backbone"),
-            ("mount",  0.020, 0.012, 0.026, 0, -0.017, 0, "chassis_plate"),
-            ("mount",  0.080, 0.004, 0.004, 0, -0.0095, 0, "sled"),
+            // Sized cleanly around the Ø30 mm pinned beam (radius 0.015 m): rail below beam, jaws pinch perpendicular to beam axis
+            ("mount",  0.012, 0.016, 0.016, 0, -0.024, 0, "chassis_backbone"),
+            ("mount",  0.022, 0.012, 0.026, 0, -0.025, 0, "chassis_plate"),
+            ("mount",  0.080, 0.004, 0.005, 0, -0.019, 0, "sled"),
             ("link_1", 0.046, 0.029, 0.034, 0, 0, 0, "chassis_plate"),
             ("link_1", 0.012, 0.064, 0.016, 0, -0.040, 0, "chassis_backbone"),
             ("link_2", 0.041, 0.061, 0.040, 0, 0, 0, "chassis_plate"),
@@ -679,10 +680,11 @@ static class PinnedBeamSweepScene
         void AddJaw(string link, double sx, double sy, double sz, string jawKey)
         {
             var (p, n, e) = MeshBuilder.Box(sx, sy, sz);
-            meshes.Add(new { link, role = "jaw_active", jawKey, positions = p, normals = n, edges = e });
+            meshes.Add(new { link, role = "jaw_static", jawKey, positions = p, normals = n, edges = e });
         }
-        AddJaw("L_jaw_m", 0.0045, 0.030, 0.024, "L");
-        AddJaw("L_jaw_p", 0.0045, 0.030, 0.024, "L");
+        // Jaws pinch along local X while the gripped beam/strut runs cleanly along local Z (matching warren-truss ICD arm)
+        AddJaw("L_jaw_m", 0.0045, 0.034, 0.026, "L");
+        AddJaw("L_jaw_p", 0.0045, 0.034, 0.026, "L");
         AddJaw("R_jaw_m", 0.0045, 0.020, 0.022, "R");
         AddJaw("R_jaw_p", 0.0045, 0.020, 0.022, "R");
 
@@ -736,7 +738,8 @@ static class PinnedBeamSweepScene
             prevQ = qDeg;
 
             // Compute real link centres of mass in Z-up to derive live overturning moment at midspan clamp (0, 0, beamZ)
-            double[] mountWorld = MeshBuilder.Trans(0, beamZ, 0);
+            // Rotate mount +90 deg around Y so local Z aligns with the X-axis pinned beam and local X jaws pinch perpendicular to it
+            double[] mountWorld = MeshBuilder.Mul(MeshBuilder.Trans(0, beamZ, 0), MeshBuilder.RotY(Math.PI / 2.0));
             var t = mountWorld;
             var linkPosZup = new List<(double X, double Y, double Z, double Mass)>(7);
             var linkMats = new Dictionary<string, double[]>
@@ -765,19 +768,20 @@ static class PinnedBeamSweepScene
             var toolYup = MeshBuilder.Mul(t, MeshBuilder.Trans(0, -segs[5], 0));
             var toolZup = MeshBuilder.Mul(rx90, toolYup);
 
-            double lShift = 15.0 / 1000.0 + 0.002;
-            double rShift = 7.0 / 1000.0 + 0.002;
+            double lShift = beamRadius + 0.00225;
+            double rShift = strutRadius + 0.00225;
             linkMats["L_jaw_m"] = MeshBuilder.ToColMajor(MeshBuilder.Mul(rx90, MeshBuilder.Mul(mountWorld, MeshBuilder.Trans(-lShift, 0, 0))));
             linkMats["L_jaw_p"] = MeshBuilder.ToColMajor(MeshBuilder.Mul(rx90, MeshBuilder.Mul(mountWorld, MeshBuilder.Trans( lShift, 0, 0))));
             linkMats["R_jaw_m"] = MeshBuilder.ToColMajor(MeshBuilder.Mul(rx90, MeshBuilder.Mul(toolYup, MeshBuilder.Trans(-rShift, 0, 0))));
             linkMats["R_jaw_p"] = MeshBuilder.ToColMajor(MeshBuilder.Mul(rx90, MeshBuilder.Mul(toolYup, MeshBuilder.Trans( rShift, 0, 0))));
 
             double[] strutPt = { Math.Round(toolZup[3], 6), Math.Round(toolZup[7], 6), Math.Round(toolZup[11], 6) };
-            double[] strutAx = { Math.Round(toolZup[0], 6), Math.Round(toolZup[4], 6), Math.Round(toolZup[8], 6) };
+            // Carried strut runs along toolZup local Z (col 2), perpendicular to the local X jaw-closing axis
+            double[] strutAx = { Math.Round(toolZup[2], 6), Math.Round(toolZup[6], 6), Math.Round(toolZup[10], 6) };
             linkPosZup.Add((strutPt[0], strutPt[1], strutPt[2], payloadMassKg));
 
-            // Element-to-element clearance: held strut vs beam, pedestals, floor
-            var strutObb = ObbClearance.FromLocalBox("carried", toolZup, 0, 0, 0, strutLen / 2, strutRadius, strutRadius);
+            // Element-to-element clearance: held strut (along local Z) vs beam, pedestals, floor
+            var strutObb = ObbClearance.FromLocalBox("carried", toolZup, 0, 0, 0, strutRadius, strutRadius, strutLen / 2);
             minElementClearanceM = Math.Min(minElementClearanceM, ObbClearance.MinZ(strutObb));
             minElementClearanceM = Math.Min(minElementClearanceM, ObbClearance.SignedDistance(strutObb, beamObb));
             minElementClearanceM = Math.Min(minElementClearanceM, ObbClearance.SignedDistance(strutObb, pedLeft));
@@ -805,8 +809,9 @@ static class PinnedBeamSweepScene
             double rbZ = Math.Round(rB[2], 1);
             double midMomentNm = Math.Round(Math.Abs(fz) * span / 4.0 + Math.Abs(my) * 0.5, 2);
 
-            // Sample exact deformed beam centerline (25 points along span) with clear visual exaggeration
+            // Sample exact deformed beam centerline (25 points along span) + real local deflection magnitude in mm
             var deformedPts = new double[curveSamples][];
+            var deformedMm = new double[curveSamples];
             for (int s = 0; s < curveSamples; s++)
             {
                 double u = (double)s / (curveSamples - 1);
@@ -814,12 +819,14 @@ static class PinnedBeamSweepScene
                 double rx = mp.ReferenceFrame[3];
                 double ry = mp.ReferenceFrame[7];
                 double rz = mp.ReferenceFrame[11];
+                double dx = mp.Displacement.X, dy = mp.Displacement.Y, dz = mp.Displacement.Z;
                 deformedPts[s] = new[]
                 {
-                    Math.Round(rx + mp.Displacement.X * deformScale, 6),
-                    Math.Round(ry + mp.Displacement.Y * deformScale, 6),
-                    Math.Round(rz + mp.Displacement.Z * deformScale, 6),
+                    Math.Round(rx + dx * deformScale, 6),
+                    Math.Round(ry + dy * deformScale, 6),
+                    Math.Round(rz + dz * deformScale, 6),
                 };
+                deformedMm[s] = Math.Round(Math.Sqrt(dx * dx + dy * dy + dz * dz) * 1000.0, 3);
             }
 
             // Shift mount + arm visually with the exaggerated midspan deflection so the clamp stays locked to the flexed beam!
@@ -859,6 +866,10 @@ static class PinnedBeamSweepScene
                 deformedBeams = new Dictionary<string, object>
                 {
                     ["pinned_beam"] = deformedPts,
+                },
+                deformedBeamValues = new Dictionary<string, object>
+                {
+                    ["pinned_beam"] = deformedMm,
                 },
                 telemetry = new
                 {
@@ -919,6 +930,8 @@ static class PinnedBeamSweepScene
                     role = "existing",
                     start = new[] { -halfSpan, 0.0, beamZ },
                     end = new[] { halfSpan, 0.0, beamZ },
+                    deformScale,
+                    maxDeflectionMm = Math.Round(globalPeakDeflMm, 3),
                 },
             },
             staticRods = new object[]
