@@ -219,6 +219,70 @@ public static partial class BambooBuildSearch
         return installedFinal ? null : $"no release event for {id}";
     }
 
+    /// <summary>Reuse the prepared stage frame across pose checks of one confirmation.</summary>
+    internal sealed class StructuralPoseCache
+    {
+        internal string? Key;
+        internal PreparedFrame? Frame;
+    }
+
+    static int poseScreenFails;
+
+    /// <summary>True when this pose stays inside the enabled deflection, stress and related limits.</summary>
+    internal static bool PoseWithinStructuralLimits(BambooStructureGraph graph, List<string> placed, string? id,
+        BambooTrussPlanner p, double[] q, int hold, BambooFrameStability.Settings s, StructuralPoseCache? cache = null)
+    {
+        // The cane being placed is not a frame member until it is released.
+        var released = id is not null && p.ActiveReleasedNow;
+        var installed = released ? placed.Append(id!).ToList() : placed;
+        if (installed.Count == 0) return true;
+        var key = string.Join('\n', installed);
+        PreparedFrame? frame = cache is not null && cache.Key == key ? cache.Frame : null;
+        if (frame is null)
+        {
+            var model = BambooFrameStability.Model(graph, installed.Select(graph.EdgeOf).ToArray(), s);
+            var (stages, beforeIndex, afterIndex) = BambooFrameStability.BuildStages(placed, released ? id : null, s);
+            if (stages.Length == 0) frame = PreparedFrame.Prepare(model);
+            else
+            {
+                var staged = StagedFrame.Prepare(model, stages);
+                if (staged.Status != FrameStatus.Success) return false;
+                frame = released ? staged.Stage(afterIndex) : staged.Stage(Math.Max(0, beforeIndex < 0 ? afterIndex : beforeIndex));
+            }
+            if (cache is not null) { cache.Key = key; cache.Frame = frame; }
+        }
+        if (frame.Status != FrameStatus.Success) return false;
+        var limits = new CouplingOptions { SpanDivisor = s.SpanDivisor, MaxStressPa = s.MaxStressPa, MaxTranslationM = s.MaxDeflectionM,
+            MinBucklingFactor = s.MinBucklingFactor, MaxShearPa = s.MaxShearPa, CheckSecondOrderDrift = s.CheckSecondOrderDrift };
+        var on = p.ClampOn.StartsWith("placed-", StringComparison.Ordinal) ? p.ClampOn[7..] : p.ClampOn;
+        var mount = Attachment(frame, on, p.ClampWorld);
+        if (mount is null)
+        {
+            var diagnostics = new List<string>();
+            var selfOk = frame.SelfWeight is not null && StructureMountedRobot.CheckLimits(frame.SelfWeight, limits, diagnostics);
+            if (!selfOk) Console.WriteLine($"  pose-screen self-weight fail clamp={p.ClampOn} id={id} {string.Join("; ", diagnostics)}");
+            return selfOk;
+        }
+        var root = p.ClampGripper == "L" ? K.Gripper.L : K.Gripper.R;
+        var sample = new Key { Q = q, Base = p.ClampGripper, BaseWorld = p.ClampWorld, Hold = hold };
+        var com = s.RobotComInBase?.Invoke(sample) ?? K.UniformCom(root, q);
+        var masses = new List<LinkMass> { new("body", s.RobotMassKg, com.X, com.Y, com.Z) };
+        var payload = id is null ? 0 : s.MassPerMetre * BambooTrussLayout.LengthOf(id);
+        if (payload > 0 && hold == 1)
+        {
+            if (p.HeldPayload is not { } held) return false;
+            var jaw = K.Grippers(root, K.Identity(), q).R;
+            var center = K.Pos(K.Mul(jaw, Transforms.FromFrame(held)));
+            masses.Add(new LinkMass("body", payload, center.X, center.Y, center.Z));
+        }
+        var body = new TreeForwardKinematics(new KinematicTree("body", new[] { new KinematicLink("body") },
+            Array.Empty<KinematicJoint>(), 0, Array.Empty<int>()));
+        var eval = StructureMountedRobot.Evaluate(frame, body, masses, Array.Empty<double>(), mount, limits);
+        if (!eval.WithinLimits && poseScreenFails++ < 400)
+            Console.WriteLine($"  pose-screen fail clamp={on} t={mount.T:F3} hold={hold} id={id} u={eval.Solution?.MaxTranslationM * 1000:F3} mm stress={eval.Solution?.MaxStressPa / 1e6:F3} MPa member={eval.Solution?.MaxStressMember} {string.Join("; ", eval.Diagnostics)}");
+        return eval.WithinLimits;
+    }
+
     internal static bool PlateOverlap(double axial, double radial, double halfChord, double radius, double plateHalfLength)
         => Math.Abs(axial) <= halfChord + plateHalfLength + K.GripPosTolM && radial <= radius;
 

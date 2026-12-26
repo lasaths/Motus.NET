@@ -27,6 +27,15 @@ public partial class BambooTrussTests
             Assert.Contains(again.Log, l => l.StartsWith("tamp: candidates ordered", StringComparison.Ordinal));
             Assert.True(again.Rejected <= r.Rejected, $"with prior {again.Rejected} rejected, without {r.Rejected}");
             _out.WriteLine($"tamp search {r.Seconds:F0} s ({r.Rejected} rejected); with prior {again.Seconds:F0} s ({again.Rejected} rejected)");
+
+            var coupled = BambooBuildSearch.Run(Cell, new BambooBuildSearch.Options
+            {
+                Tamp = new BambooBuildSearch.TampSettings(),
+                Stability = new BambooFrameStability.Settings { RobotMassKg = 1 }
+            }, _out.WriteLine);
+            Assert.True(coupled.Complete, string.Join("\n", coupled.Log));
+            Assert.Equal(System.Text.Json.JsonSerializer.Serialize(BambooTrussMotion.ShippedTasks()), System.Text.Json.JsonSerializer.Serialize(coupled.Tasks));
+            Assert.All(coupled.StructuralPeaks, p => Assert.InRange(p.TranslationM, 0, 0.005));
         }
         finally { File.Delete(logPath); }
     }

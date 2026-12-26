@@ -18,7 +18,7 @@ internal sealed class BambooFrontier
     readonly IReadOnlyDictionary<string, List<string>> relayOptions;
     readonly Action<string> log;
     readonly TampSettings? tamp;
-    readonly BambooFrameStability.Settings? stability;
+    internal BambooFrameStability.Settings? Stability { get; set; }
     readonly BambooTrussLayout.Stake _start = BambooTrussLayout.StakeNamed(BambooTrussLayout.Current.StartStake);
     readonly Dictionary<(string, string), double> _gap = new();
     readonly Dictionary<string, int>? _stands;
@@ -33,7 +33,7 @@ internal sealed class BambooFrontier
         string layoutId, Action<string> log)
     {
         (this.graph, this.grid, this.o, this.relayOptions, this.log) = (graph, grid, o, relayOptions, log);
-        tamp = o.Tamp; stability = o.Stability;
+        tamp = o.Tamp; Stability = o.Stability;
         if (o.ConstrainedFirst)
         {
             var finalFixed = Footholds(graph, graph.Edges.Select(e => e.Id).ToList(), o);
@@ -103,13 +103,25 @@ internal sealed class BambooFrontier
             options = options.Select(x => x with { Rank = x.Rank + tamp!.PriorWeight * _prior(x.Id, x.Mode.ToString()) }).ToList();
         if (_stands is not null)
             options = options.Select(x => x with { Rank = x.Rank + RankPerStand * _stands.GetValueOrDefault(x.Id) }).ToList();
-        if (stability is not null)
+        if (Stability is { } stability)
         {
+            var standOn = stand.On.StartsWith("placed-", StringComparison.Ordinal) ? stand.On["placed-".Length..] : stand.On;
             var sag = new Dictionary<string, BambooFrameStability.Report>(StringComparer.Ordinal);
             foreach (var id in options.Select(x => x.Id).Distinct())
             {
-                var r = sag[id] = BambooFrameStability.Check(graph, placed.Append(id), stability);
-                if (!r.Ok) log($"  {id}: dropped by the stability check — {r.Note}");
+                var members = placed.Append(id).ToList();
+                var self = BambooFrameStability.Check(graph, members, stability);
+                if (!self.Ok)
+                {
+                    log($"  {id}: dropped by the stability check — {self.Note}");
+                    sag[id] = self;
+                    continue;
+                }
+                // Rank with the robot on the current stand when that member is in the frame.
+                // Do not drop on this bound: a vertical robot load at every station is a worst-case screen,
+                // and confirmation still uses the coupled pose check.
+                var clamp = members.Contains(standOn) ? standOn : null;
+                sag[id] = clamp is null ? self : BambooFrameStability.Check(graph, members, stability, clamp) with { Ok = true };
             }
             options = options.Where(x => sag[x.Id].Ok)
                 .Select(x => x with { Rank = x.Rank + stability.RankPerMetre * sag[x.Id].MaxDeflectionM }).ToList();

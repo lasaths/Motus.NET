@@ -102,6 +102,13 @@ public sealed class BambooTrussPlanner
     readonly BambooIcdCell _cell;
     internal BambooIcdCell StructuralCell => _cell;
     internal bool CaptureStructuralScene { get; init; }
+    /// <summary>Optional structural pose screen used on a retry after a rigid path fails deflection or stress.</summary>
+    internal Func<double[], int, bool>? StructurePoseOk { get; set; }
+    internal string ClampOn => _s.BaseOn;
+    internal double[] ClampWorld => _s.BaseWorld;
+    internal Frame? HeldPayload => _s.Held;
+    internal string ClampGripper => BaseName;
+    internal bool ActiveReleasedNow => _s.ActiveReleased is not null;
     internal int RandomCalls => _rng.Count;
     internal void AdvanceMotionTrial(int trial)
     {
@@ -235,6 +242,7 @@ public sealed class BambooTrussPlanner
         Checks++;
         PoseWatch.Start();
         var ok = BambooTrussCollision.Contacts(_cell, BaseName, _s.BaseWorld, q, gR, gL, hold == 1 ? _s.Held : null, Env(hold), lOn, rOn, 1, Constraints.ClearanceMarginM, BambooTrussLayout.LengthOf(_s.ActiveId)).Count == 0;
+        if (ok && StructurePoseOk is { } structure && !structure(q, hold)) ok = false;
         PoseWatch.Stop();
         VerdictLog?.Add(new PoseVerdict(q.ToArray(), gR, gL, hold, lOn, rOn, BaseName, _s.BaseWorld.ToArray(), Env(hold).ToArray(), hold == 1 ? _s.Held : null, ok));
         return ok;
@@ -1362,7 +1370,7 @@ public sealed class BambooTrussPlanner
     /// <summary>Clamp points (m from the centre) tried for targeted landings.</summary>
     public static double[] LandOffsets { get; set; } = { -1.0, -0.66, -0.33, 0.0, 0.33, 0.66, 1.0 };
     /// <summary>Real-planner attempts per targeted landing search.</summary>
-    public static int LandTries { get; set; } = 14;
+    public static int LandTries { get; set; } = 24;
 
     /// <summary>
     /// Targeted landing candidates for building <paramref name="member"/>: one node-transfer step from the current L
@@ -1385,7 +1393,7 @@ public sealed class BambooTrussPlanner
         var placeT = BambooTrussLayout.StockGraspOffsetsFor(member.Length).Select(o => new K.GripTarget(d.X + o * u.X, d.Y + o * u.Y, d.Z + o * u.Z, u.X, u.Y, u.Z, "p")).ToList();
         // Pure IK over (R cane, R offset) outer cases, run in parallel; per-case lists are concatenated in the sequential
         // order, so the candidate list (and its stable score sort) is identical.
-        var outer = (from rc in fixedIds from fr in new[] { -1.0, -0.5, 0.0, 0.5, 1.0 } select (rc, fr)).ToList();
+        var outer = (from rc in fixedIds from fr in new[] { -1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0 } select (rc, fr)).ToList();
         var parts = new (List<Landing> Res, int R, int L, int S)[outer.Count];
         var q0 = _s.Q.ToArray(); var baseWorld = _s.BaseWorld;
         Parallel.For(0, outer.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, VerifyWorkers) }, oi =>
@@ -1422,6 +1430,7 @@ public sealed class BambooTrussPlanner
         foreach (var pt in parts) res.AddRange(pt.Res);
         int nR = parts.Sum(x => x.R), nL = parts.Sum(x => x.L), nS = parts.Sum(x => x.S);
         Diag.Add($"landing {member.Id}: R grasps {nR}, L landings {nL}, with stock IK {nS}, with stock+place IK {res.Count}");
+        if (member.Id == "T1T2") Console.WriteLine($"  landing-ik T1T2: R grasps {nR}, L landings {nL}, stock {nS}, stock+place {res.Count}");
         return res.OrderByDescending(x => x.Score).ToList();
     }
 

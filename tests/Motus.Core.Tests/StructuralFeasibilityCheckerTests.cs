@@ -1,6 +1,7 @@
 using Motus.Construction.Structures;
 using Motus.Core;
 using Motus.Geometry;
+using Motus.OMPL.NET;
 
 namespace Motus.Core.Tests;
 
@@ -45,6 +46,9 @@ public class StructuralFeasibilityCheckerTests
     static double PeakTranslation(PreparedFrame f, double q1) =>
         StructureMountedRobot.Evaluate(f, Arm(), Masses, new[] { q1, 0.0 }, At).Solution!.MaxTranslationM;
 
+    static double PeakStress(PreparedFrame f, double q1) =>
+        StructureMountedRobot.Evaluate(f, Arm(), Masses, new[] { q1, 0.0 }, At).Solution!.MaxStressPa;
+
     [Fact]
     public void WithoutLimits_ThePlanIsUnchanged()
     {
@@ -82,6 +86,67 @@ public class StructuralFeasibilityCheckerTests
         var swept = Plan(through, new[] { -1.5, 0.0 }, new[] { 1.5, 0.0 });
         Assert.False(swept.Success);
         Assert.True(through.StructuralRejects > 0);
+    }
+
+    [Fact]
+    public void SamplingPlanner_FindsAPathThatKeepsDeflectionAndStressUnderTheLimit()
+    {
+        var f = PreparedFrame.Prepare(LinearFrameTests.Cantilever(2.0, Tube));
+        // Same-side query: both ends stay light, the straight joint path clips the loaded band.
+        double[] start = [-1.5, 1.5], goal = [-1.0, -1.5];
+        var startD = Peak(f, start); var goalD = Peak(f, goal);
+        var mid = new[] { (start[0] + goal[0]) / 2, (start[1] + goal[1]) / 2 };
+        var midD = Peak(f, mid);
+        Assert.True(midD.TranslationM > startD.TranslationM && midD.TranslationM > goalD.TranslationM);
+        Assert.True(midD.StressPa > startD.StressPa && midD.StressPa > goalD.StressPa);
+        var deflectionLimit = (Math.Max(startD.TranslationM, goalD.TranslationM) + midD.TranslationM) / 2;
+        var stressLimit = (Math.Max(startD.StressPa, goalD.StressPa) + midD.StressPa) / 2;
+        Assert.True(startD.TranslationM <= deflectionLimit && goalD.TranslationM <= deflectionLimit);
+        Assert.True(midD.TranslationM > deflectionLimit);
+        var options = new TrajectoryCheckOptions
+        {
+            Coupling = new CouplingOptions { MaxTranslationM = deflectionLimit, MaxStressPa = stressLimit }
+        };
+
+        var linear = new StructuralFeasibilityChecker(new AlwaysFree(), f, Arm(), Masses, At, options);
+        Assert.True(linear.IsCollisionFree(new JointState(start), new CollisionScene()));
+        Assert.True(linear.IsCollisionFree(new JointState(goal), new CollisionScene()));
+        Assert.False(Plan(linear, start, goal).Success);
+
+        var checker = new StructuralFeasibilityChecker(new AlwaysFree(), f, Arm(), Masses, At, options);
+        var planned = Sample(checker, start, goal, 4000);
+        Assert.True(planned.Success, string.Join("; ", planned.Errors));
+        Assert.True(checker.StructuralRejects > 0, "the planner must reject at least one over-limit sample");
+
+        var path = planned.Trajectory!.Points.Select(p => p.JointState.Positions.ToArray()).ToList();
+        var replay = StructureTrajectoryValidator.Validate(f, Arm(), Masses, path, At, options);
+        Assert.True(replay.AllValid, $"replay failed at sample {replay.FirstFailure}");
+        Assert.All(replay.Samples, s =>
+        {
+            Assert.True(s.MaxTranslationM <= deflectionLimit);
+            Assert.True(s.MaxStressPa <= stressLimit);
+        });
+        Assert.Contains(path, q => q[1] < 0);
+
+        var wall = new StructuralFeasibilityChecker(new AlwaysFree(), f, Arm(), Masses, At,
+            new TrajectoryCheckOptions { Coupling = new CouplingOptions { MaxTranslationM = (PeakTranslation(f, -1.5) + PeakTranslation(f, 0.0)) / 2 } });
+        Assert.True(wall.IsCollisionFree(new JointState(new[] { -1.5, 0.0 }), new CollisionScene()));
+        Assert.True(wall.IsCollisionFree(new JointState(new[] { 1.5, 0.0 }), new CollisionScene()));
+        Assert.False(Sample(wall, [-1.5, 0.0], [1.5, 0.0], 800).Success);
+    }
+
+    static PlanningResult Sample(ICollisionChecker checker, double[] start, double[] goal, int iterations) =>
+        new SamplingPlanner(Robot.Preset, new SamplingPlannerOptions
+        {
+            PlannerId = SamplingPlannerId.RrtConnect, PreferManaged = true,
+            StepRadians = 0.2, MaxIterations = iterations, RandomSeed = 7
+        }).Plan(new PlanningRequest(Robot, new JointState(start), new JointState(goal),
+            new PlanningOptions { CollisionChecker = checker, CollisionScene = new CollisionScene(), MaxJointStepRadians = 0.1 }));
+
+    static (double TranslationM, double StressPa) Peak(PreparedFrame f, double[] q)
+    {
+        var s = StructureMountedRobot.Evaluate(f, Arm(), Masses, q, At).Solution!;
+        return (s.MaxTranslationM, s.MaxStressPa);
     }
 
     [Fact]

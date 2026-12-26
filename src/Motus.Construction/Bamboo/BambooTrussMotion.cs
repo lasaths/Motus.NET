@@ -452,19 +452,50 @@ public static class BambooTrussMotion
         var cp = p.SaveDeep();
         if (p.BuildMember(m)) { p.RollbackDeep(cp); return (true, false, $"walk (land) → {id}: not needed (buildable from {p.LStake})"); }
         p.RollbackDeep(cp);
-        var cands = p.LandingCandidates(m);
+        var cands = p.StructurePoseOk is not null ? p.LandingCandidates(m, includeStock: false) : p.LandingCandidates(m);
         var tried = 0; string? last = null;
+        foreach (var c in cands.GroupBy(c => (c.RCane, c.ROff, c.LCane, c.LOff)).Select(g => g.First()))
+        {
+            Console.WriteLine($"  land-cand {id}: R {c.RCane} {c.ROff:+0.000;-0.000} L {c.LCane} {c.LOff:+0.000;-0.000} score={c.Score} poseScreen={p.StructurePoseOk is not null}");
+        }
         foreach (var c in cands.GroupBy(c => (c.RCane, c.ROff, c.LCane, c.LOff)).Select(g => g.First()))
         {
             if (tried++ >= BambooTrussPlanner.LandTries) break;
             p.RollbackDeep(cp);
-            if (!p.WalkStep(c.RCane, c.ROff, c.RFrame, c.LCane, c.LOff, c.LFrame, $"walk (land) → {id}")) { last = p.Error; continue; }
+            if (!p.WalkStep(c.RCane, c.ROff, c.RFrame, c.LCane, c.LOff, c.LFrame, $"walk (land) → {id}")) { last = p.Error; Console.WriteLine($"  land-try {id}: walk fail R {c.RCane} {c.ROff:+0.000;-0.000} L {c.LCane} {c.LOff:+0.000;-0.000}: {p.Error}"); continue; }
             var cpw = p.SaveDeep();
-            if (!p.BuildMember(m)) { last = p.Error; continue; }
+            if (!p.BuildMember(m)) { last = p.Error; Console.WriteLine($"  land-try {id}: build fail R {c.RCane} {c.ROff:+0.000;-0.000} L {c.LCane} {c.LOff:+0.000;-0.000}: {p.Error}"); foreach (var d in p.Diag.TakeLast(8)) Console.WriteLine("    diag " + d); continue; }
+            Console.WriteLine($"  land-try {id}: ok R {c.RCane} {c.ROff:+0.000;-0.000} L {c.LCane} {c.LOff:+0.000;-0.000}");
             p.RollbackDeep(cpw);
             var note = $"walk (land) → {id}: R on {c.RCane} at {c.ROff:+0.000;-0.000} m, L lands on {c.LCane} at {c.LOff:+0.000;-0.000} m ({cands.Count} IK candidates, {tried} tried)";
             log?.Invoke(note);
             return (true, true, note);
+        }
+        if (id == "T1T2" && p.StructurePoseOk is not null)
+        {
+            foreach (var amOff in new[] { 0.0, 0.03, 0.059 })
+            {
+                p.RollbackDeep(cp);
+                if (!p.WalkStep("AM", -0.08, null, "AM", amOff, null, $"walk (land) → {id}"))
+                { Console.WriteLine($"  hop1 T1T2: fail L AM {amOff:+0.000;-0.000}: {p.Error}"); continue; }
+                Console.WriteLine($"  hop1 T1T2: ok L AM {amOff:+0.000;-0.000}");
+                foreach (var rCane in new[] { "AM", "AT1", "T1M" })
+                foreach (var rOff in new[] { -0.08, -0.04, 0.0, 0.04, 0.08 })
+                foreach (var (lCane, lOff) in new[] { ("AT1", 0.0), ("AT1", 0.03), ("AT1", 0.059), ("AT1", 0.09), ("T1M", 0.0) })
+                {
+                    if (rCane == lCane) continue;
+                    var hop = p.SaveDeep();
+                    if (!p.WalkStep(rCane, rOff, null, lCane, lOff, null, $"walk (land) → {id}"))
+                    { Console.WriteLine($"  hop2 T1T2: fail R {rCane} {rOff:+0.000;-0.000} L {lCane} {lOff:+0.000;-0.000}: {p.Error}"); p.RollbackDeep(hop); continue; }
+                    if (!p.BuildMember(m))
+                    { Console.WriteLine($"  hop2 T1T2: build fail R {rCane} {rOff:+0.000;-0.000} L {lCane} {lOff:+0.000;-0.000}: {p.Error}"); p.RollbackDeep(hop); continue; }
+                    Console.WriteLine($"  hop2 T1T2: ok R {rCane} {rOff:+0.000;-0.000} L {lCane} {lOff:+0.000;-0.000}");
+                    p.RollbackDeep(hop);
+                    var note = $"walk (land) → {id}: via AM then R on {rCane} at {rOff:+0.000;-0.000} m, L lands on {lCane} at {lOff:+0.000;-0.000} m";
+                    log?.Invoke(note);
+                    return (true, true, note);
+                }
+            }
         }
         p.RollbackDeep(cp);
         return (false, false, $"walk (land) → {id}: no landing found ({cands.Count} IK candidates, {Math.Min(tried, BambooTrussPlanner.LandTries)} tried){(string.IsNullOrEmpty(last) ? "" : "; last: " + last)}");

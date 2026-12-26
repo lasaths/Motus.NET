@@ -92,6 +92,8 @@ public static partial class BambooBuildSearch
             Optimisation?.Validate();
             if (Optimisation is not null && Stability is null)
                 throw new ArgumentException("Optimisation requires structural settings.", nameof(Stability));
+            if (SearchTemporarySupports && Stability is null)
+                throw new ArgumentException("Temporary-support search requires structural settings.", nameof(Stability));
             if (StagedRrtIters < 1) throw new ArgumentOutOfRangeException(nameof(StagedRrtIters));
             if (MaxRepositions < 0) throw new ArgumentOutOfRangeException(nameof(MaxRepositions));
             if (MaxRejected < 0) throw new ArgumentOutOfRangeException(nameof(MaxRejected));
@@ -123,6 +125,11 @@ public static partial class BambooBuildSearch
         /// robot clamps on during it fails under the robot load.
         /// </summary>
         public BambooFrameStability.Settings? Stability { get; init; }
+        /// <summary>
+        /// When a coupled confirmation still fails after the pose-screen retry, add bilateral temporary supports
+        /// at the permanent non-anchor joints and confirm again. Off by default. Requires <see cref="Stability"/>.
+        /// </summary>
+        public bool SearchTemporarySupports { get; init; }
         /// <summary>
         /// Task-and-motion search aids (null = off, the default): lazy reach preconditions, failure memory, an outcome
         /// log and a confirm-rate prior from earlier logs. Every kept choice is still confirmed by the planner.
@@ -324,13 +331,26 @@ public static partial class BambooBuildSearch
         : IPlanningState<Choice, BambooTrussPlanner.DeepCheckpoint>, ICandidateGenerator<Move, Choice>, IConfirmer<Move, Choice>
     {
         public Cost LastPeaks { get; private set; }
+        readonly Stack<BambooFrameStability.Settings?> supportSaves = new();
 
         static List<string> Placed(IReadOnlyList<Choice> order) => order.Select(c => c.MemberId).ToList();
 
         public string Key(IReadOnlyList<Choice> order) => StateKey(Placed(order), Stand(p))
-            + (stability is null ? "" : "|" + string.Join(",", Placed(order)));
-        public BambooTrussPlanner.DeepCheckpoint Save() => p.SaveDeep();
-        public void Restore(BambooTrussPlanner.DeepCheckpoint saved) => p.RollbackDeep(saved);
+            + (stability is null ? "" : "|" + string.Join(",", Placed(order)))
+            + (stability?.TemporarySupports is { } supports
+                ? "|s:" + string.Join(",", supports.Select(x => x.NodeId).Order(StringComparer.Ordinal))
+                : "");
+        public BambooTrussPlanner.DeepCheckpoint Save()
+        {
+            supportSaves.Push(stability);
+            return p.SaveDeep();
+        }
+        public void Restore(BambooTrussPlanner.DeepCheckpoint saved)
+        {
+            p.RollbackDeep(saved);
+            stability = supportSaves.Pop();
+            frontier.Stability = stability;
+        }
 
         public IReadOnlyList<Candidate<Move>> For(IReadOnlyList<Choice> order, Choice? pending, bool onDeepest)
         {
@@ -374,11 +394,13 @@ public static partial class BambooBuildSearch
             var (id, mode, relay, _, _) = c;
             var placed = Placed(order);
             var firstKey = p.Keys.Count;
+            var saved = p.SaveDeep();
             var f = mode == Mode.Reposition ? double.Parse(relay!, System.Globalization.CultureInfo.InvariantCulture) : 0;
             var (a0, i0, miss0) = (p.RrtAttempts, p.RrtIters, p.StagedMisses);
             if (shortStage) { p.RrtAttempts = 1; p.RrtIters = o.StagedRrtIters; p.StagedIters = o.StagedRrtIters; }
+            Choice? Plan() => mode == Mode.Reposition ? Reposition(p, id, f, log) : BambooBuildSearch.Confirm(p, placed, id, mode, relay, log);
             Choice? choice;
-            try { choice = mode == Mode.Reposition ? Reposition(p, id, f, log) : BambooBuildSearch.Confirm(p, placed, id, mode, relay, log); }
+            try { choice = Plan(); }
             finally { p.RrtAttempts = a0; p.RrtIters = i0; p.StagedIters = 0; }
             if (shortStage && p.StagedMisses > miss0)
                 return new(Verdict.NotYet, null, $"the short RRT stage ({o.StagedRrtIters} iterations) ran out{(choice is null ? "" : " (a planner fallback passed)")}");
@@ -386,7 +408,59 @@ public static partial class BambooBuildSearch
             SamplePeak? peak = pending?.Peak;
             if (choice is not null && stability is not null
                 && RobotLoadFailure(graph, placed, mode == Mode.Reposition ? null : id, p, firstKey, stability, peaks, ref peak) is { } why)
-            { log($"  {id} {mode}: rejected by the stability check — {why}"); choice = null; }
+            {
+                log($"  {id} {mode}: rigid path failed the stability check — {why}; retrying with deflection and stress in the pose screen");
+                p.RollbackDeep(saved);
+                peak = pending?.Peak;
+                peaks = o.Optimisation is null ? null : new Peaks(stability!);
+                var poseCache = new StructuralPoseCache();
+                p.StructurePoseOk = (q, hold) => PoseWithinStructuralLimits(graph, placed, mode == Mode.Reposition ? null : id, p, q, hold, stability, poseCache);
+                try { choice = Plan(); }
+                finally { p.StructurePoseOk = null; }
+                if (choice is not null
+                    && RobotLoadFailure(graph, placed, mode == Mode.Reposition ? null : id, p, firstKey, stability, peaks, ref peak) is { } retryWhy)
+                { log($"  {id} {mode}: rejected by the stability check — {retryWhy}"); choice = null; }
+                else if (choice is null)
+                    log($"  {id} {mode}: rejected by the stability check — no structurally feasible path");
+                if (choice is null && o.SearchTemporarySupports && stability.TemporarySupports is null && stability.JointBraceNPerM == 0)
+                {
+                    var joints = TemporarySupportOptimiser.PermanentNonAnchorJoints(graph);
+                    if (joints.Count > 0)
+                    {
+                        log($"  {id} {mode}: adding temporary supports at {string.Join(",", joints)} and confirming again");
+                        stability = stability with
+                        {
+                            TemporarySupports = joints.Select(n => new BambooFrameStability.TemporaryJointSupport(n, 1e6)).ToArray(),
+                            JointBraceNPerM = 0
+                        };
+                        frontier.Stability = stability;
+                        p.RollbackDeep(saved);
+                        peak = pending?.Peak;
+                        peaks = o.Optimisation is null ? null : new Peaks(stability);
+                        try { choice = Plan(); }
+                        finally { p.RrtAttempts = a0; p.RrtIters = i0; p.StagedIters = 0; }
+                        if (choice is not null
+                            && RobotLoadFailure(graph, placed, mode == Mode.Reposition ? null : id, p, firstKey, stability, peaks, ref peak) is { } bracedWhy)
+                        {
+                            log($"  {id} {mode}: braced path failed the stability check — {bracedWhy}; retrying with deflection and stress in the pose screen");
+                            p.RollbackDeep(saved);
+                            peak = pending?.Peak;
+                            peaks = o.Optimisation is null ? null : new Peaks(stability);
+                            poseCache = new StructuralPoseCache();
+                            p.StructurePoseOk = (q, hold) => PoseWithinStructuralLimits(graph, placed, mode == Mode.Reposition ? null : id, p, q, hold, stability, poseCache);
+                            try { choice = Plan(); }
+                            finally { p.StructurePoseOk = null; }
+                            if (choice is not null
+                                && RobotLoadFailure(graph, placed, mode == Mode.Reposition ? null : id, p, firstKey, stability, peaks, ref peak) is { } bracedRetryWhy)
+                            { log($"  {id} {mode}: rejected by the stability check — {bracedRetryWhy}"); choice = null; }
+                            else if (choice is null)
+                                log($"  {id} {mode}: rejected by the stability check — no structurally feasible braced path");
+                        }
+                        else if (choice is null)
+                            log($"  {id} {mode}: rejected by the stability check — no braced path");
+                    }
+                }
+            }
             LastPeaks = peaks?.Value ?? default;
             if (choice is null) return new(Verdict.No, null, "");
             if (peak is not null) choice = choice with { Peak = peak };
